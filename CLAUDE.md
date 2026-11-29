@@ -6,6 +6,7 @@ Beat-synced spin coaching for iOS (Rhythm Coach). Tempo data by GetSongBPM.
 - **Layout:** `Packages/RoutineKit` (routine generator — move library + grammar, zero platform imports), `Packages/BeatKit` (audio understanding — DSP + scoring, Accelerate only), `Packages/RhythmCoachCore` (app logic — coordinators, StructurePrior, resolver, SwiftData, pure Swift). `App/` is the SwiftUI iOS app, XcodeGen-generated, depending on all three packages.
 - **Keep the purity boundaries:** the three packages are pure Swift by design — no UIKit/SwiftUI imports inside them.
 - **RunSync is shelved** (2026-07-21, Kevin's call after round-1 device testing — spin focus won). Everything RunSync lives in `Shelved/RunSync/` with its own README. Don't revive or fold it back in without asking.
+- **Ask before assuming (Kevin, 2026-11-28).** If a request is unclear or could be read two ways, ask before acting. Do the reading first, then ask everything in one batch with a recommendation on each.
 - Use the iOS Simulator tools to run and verify UI changes; `Pizz Music Apps/TempoSync-Pitch.pptx` is the pitch deck if positioning context is needed.
 
 ## Cloud sessions (Claude Code on the web, usually from Kevin's phone)
