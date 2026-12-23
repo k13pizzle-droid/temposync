@@ -167,10 +167,24 @@ final class BeatKitTests: XCTestCase {
     // MARK: Half/double disambiguation (§B6.2)
 
     func testKnownBPMSnapsOctave() {
-        // Force a genuinely doubled estimate, then confirm the prior pulls it back.
+        // The blind estimate on this fixture is already about 80, so passing knownBPM: 80 would
+        // prove nothing: it passes with the octave snap deleted. A reference an octave away is
+        // what shows the snap working. A service that lists this song at 160 or at 40 is counting
+        // the same pulse in double or half time, and the estimate has to follow it.
         let fixture = SyntheticFixtures.clickTrack(name: "amb", bpm: 80, durationSeconds: 20, energyJumpAt: 10)
-        let withPrior = analyzer.analyze(fixture.buffer, knownBPM: 80)
-        XCTAssertLessThanOrEqual(abs(withPrior.tempo.bpm - 80), 2)
+
+        let blind = analyzer.analyze(fixture.buffer)
+        XCTAssertEqual(blind.tempo.bpm, 80, accuracy: 2, "blind estimate")
+
+        let doubled = analyzer.analyze(fixture.buffer, knownBPM: 160)
+        XCTAssertEqual(doubled.tempo.bpm, 160, accuracy: 2, "reference an octave up")
+
+        let halved = analyzer.analyze(fixture.buffer, knownBPM: 40)
+        XCTAssertEqual(halved.tempo.bpm, 40, accuracy: 2, "reference an octave down")
+
+        // A reference in the same octave leaves the estimate where it was.
+        let same = analyzer.analyze(fixture.buffer, knownBPM: 83)
+        XCTAssertEqual(same.tempo.bpm, blind.tempo.bpm, accuracy: 1e-9, "reference in the same octave")
     }
 
     // MARK: Streaming analyzer (calibration ride path)

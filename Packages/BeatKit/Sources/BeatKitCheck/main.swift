@@ -63,15 +63,17 @@ r.expect("energy jump located within 1.0 s on every fixture",
          scores.allSatisfy { ($0.sectionErrorSeconds ?? .infinity) <= 1.0 })
 
 print("\nHalf/double disambiguation (spec §B6.2) — knownBPM from GetSongBPM cache:")
-// A fixture whose true tempo (85) folds ambiguously; without a prior the folder may pick 170.
-// With knownBPM the estimator must snap to the correct octave.
+// The blind estimate on this 85 BPM fixture is already about 85, so knownBPM: 85 would prove
+// nothing: the check would pass with the octave snap deleted. A reference an octave away (a
+// service listing the song in double time) is what shows the snap working.
 let ambiguous = SyntheticFixtures.clickTrack(name: "click-85bpm", bpm: 85, durationSeconds: 24,
                                              energyJumpAt: 12)
 let withoutPrior = analyzer.analyze(ambiguous.buffer)
-let withPrior = analyzer.analyze(ambiguous.buffer, knownBPM: 85)
-print(String(format: "  without prior: %.1f BPM   with knownBPM=85: %.1f BPM",
+let withPrior = analyzer.analyze(ambiguous.buffer, knownBPM: 170)
+print(String(format: "  without prior: %.1f BPM   with knownBPM=170: %.1f BPM",
              withoutPrior.tempo.bpm, withPrior.tempo.bpm))
-r.expect("knownBPM snaps estimate to the correct octave", abs(withPrior.tempo.bpm - 85) <= 2)
+r.expect("blind estimate is the fixture's own tempo", abs(withoutPrior.tempo.bpm - 85) <= 2)
+r.expect("knownBPM an octave up snaps the estimate to that octave", abs(withPrior.tempo.bpm - 170) <= 2)
 
 print("\nFirst frame (audio that starts mid-music has no onset at t = 0):")
 // A steady bed of two tones from the first sample, and a click track cut so the window opens
