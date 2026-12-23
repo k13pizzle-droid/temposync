@@ -82,6 +82,46 @@ final class BeatKitTests: XCTestCase {
         XCTAssertLessThan(abs((nearest?.timeSeconds ?? 0) - 15), 1.5)
     }
 
+    // MARK: First frame (no false onset at t = 0)
+
+    /// Audio that starts mid-music: a steady bed of two tones from the first sample, and a click
+    /// track cut so that the window opens between two clicks.
+    private func midMusicBuffer(bpm: Double, durationSeconds: Double) -> AudioBuffer {
+        let clicks = SyntheticFixtures.clickTrack(name: "mid-music", bpm: bpm,
+                                                  durationSeconds: durationSeconds, quietGain: 0.5)
+        let sampleRate = clicks.buffer.sampleRate
+        var samples = Array(clicks.buffer.samples.dropFirst(Int(0.13 * sampleRate)))
+        for i in 0..<samples.count {
+            let t = Double(i) / sampleRate
+            samples[i] += Float(0.2 * sin(2 * Double.pi * 220 * t) + 0.1 * sin(2 * Double.pi * 3300 * t))
+        }
+        return AudioBuffer(samples: samples, sampleRate: sampleRate)
+    }
+
+    func testFirstFrameIsNotAnOnset() {
+        // The first frame has nothing before it to rise from. Measured against silence, its whole
+        // spectrum counted as an onset at t = 0 where no beat is.
+        let envelope = OnsetDetector().onsetEnvelope(midMusicBuffer(bpm: 128, durationSeconds: 10))
+        XCTAssertGreaterThan(envelope.values.count, 100)
+        XCTAssertEqual(envelope.values.first, 0)
+        XCTAssertGreaterThan(envelope.values.max() ?? 0, 0, "the clicks should still register")
+    }
+
+    func testOfflineAndStreamingAgreeOnTheSameAudio() {
+        // Both paths now build the same envelope, so the same audio gives the same answer.
+        for bpm in [100.0, 128.0] {
+            let buffer = midMusicBuffer(bpm: bpm, durationSeconds: 8)
+            let offline = analyzer.analyze(buffer)
+            let streamer = StreamingAnalyzer(sampleRate: buffer.sampleRate)
+            streamer.feed(buffer.samples)
+            let streamed = streamer.finalize().analysis
+            XCTAssertEqual(offline.tempo.bpm, streamed.tempo.bpm, accuracy: 1e-9, "\(bpm) BPM")
+            XCTAssertEqual(offline.tempo.strength, streamed.tempo.strength, accuracy: 1e-9, "\(bpm) BPM")
+            XCTAssertEqual(offline.grid.offsetSeconds, streamed.grid.offsetSeconds, accuracy: 1e-9, "\(bpm) BPM")
+            XCTAssertEqual(offline.tempo.bpm, bpm, accuracy: 2, "\(bpm) BPM")
+        }
+    }
+
     // MARK: Empty / degenerate input
 
     func testSilenceDoesNotCrash() {

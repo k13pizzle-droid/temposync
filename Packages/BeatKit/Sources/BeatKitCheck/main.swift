@@ -73,6 +73,33 @@ print(String(format: "  without prior: %.1f BPM   with knownBPM=85: %.1f BPM",
              withoutPrior.tempo.bpm, withPrior.tempo.bpm))
 r.expect("knownBPM snaps estimate to the correct octave", abs(withPrior.tempo.bpm - 85) <= 2)
 
+print("\nFirst frame (audio that starts mid-music has no onset at t = 0):")
+// A steady bed of two tones from the first sample, and a click track cut so the window opens
+// between two clicks. The offline detector used to measure the first frame against silence, which
+// made its whole spectrum one false onset; the streaming analyzer never did.
+let midMusic: AudioBuffer = {
+    let clicks = SyntheticFixtures.clickTrack(name: "mid-music", bpm: 128, durationSeconds: 8, quietGain: 0.5)
+    let sampleRate = clicks.buffer.sampleRate
+    var samples = Array(clicks.buffer.samples.dropFirst(Int(0.13 * sampleRate)))
+    for i in 0..<samples.count {
+        let t = Double(i) / sampleRate
+        samples[i] += Float(0.2 * sin(2 * Double.pi * 220 * t) + 0.1 * sin(2 * Double.pi * 3300 * t))
+    }
+    return AudioBuffer(samples: samples, sampleRate: sampleRate)
+}()
+let midEnvelope = OnsetDetector().onsetEnvelope(midMusic)
+r.expect("offline envelope starts at 0", midEnvelope.values.first == 0)
+let midOffline = analyzer.analyze(midMusic)
+let midStreamer = StreamingAnalyzer(sampleRate: midMusic.sampleRate)
+midStreamer.feed(midMusic.samples)
+let midStreamed = midStreamer.finalize().analysis
+print(String(format: "  offline %.3f BPM (strength %.3f)   streaming %.3f BPM (strength %.3f)",
+             midOffline.tempo.bpm, midOffline.tempo.strength,
+             midStreamed.tempo.bpm, midStreamed.tempo.strength))
+r.expect("offline and streaming analysis agree on the same audio",
+         abs(midOffline.tempo.bpm - midStreamed.tempo.bpm) < 1e-9
+            && abs(midOffline.tempo.strength - midStreamed.tempo.strength) < 1e-9)
+
 print("\nExtra tempo coverage (sweep across the spin range):")
 var sweepScores: [FixtureScore] = []
 for bpm in stride(from: 92.0, through: 178.0, by: 6.0) {
