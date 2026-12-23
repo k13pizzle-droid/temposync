@@ -74,6 +74,28 @@ public struct TempoEstimator: Sendable {
             }
         }
 
+        // Refinement on multiples of the beat lag. One beat is only 30 to 86 frames, so the
+        // parabola above still leaves the lag a few hundredths of a frame out. That is a few tenths
+        // of a BPM, which is nothing over 30 seconds and a whole beat of drift by the end of a
+        // four-minute song. The same pulse also peaks at 2, 4, 8, ... beats, and a peak found at m
+        // beats pins one beat m times more finely. Each step looks only next to where the estimate
+        // so far says the peak should be, and stops the first time there is no clear peak there
+        // (a tempo that wanders, or too little audio left to overlap), keeping what it has.
+        var multiple = 2
+        while Double(multiple) * refinedLag + 2 < Double(x.count) / 2 {
+            let center = Int((Double(multiple) * refinedLag).rounded())
+            guard center - 2 >= 1 else { break }
+            let ys = (center - 2...center + 2).map(autocorr)
+            var k = 1                                      // highest of the middle three, first wins
+            for i in 2...3 where ys[i] > ys[k] { k = i }
+            guard ys[k] > 0, ys[k] >= ys[k - 1], ys[k] >= ys[k + 1] else { break }
+            let denom = ys[k - 1] - 2 * ys[k] + ys[k + 1]
+            let delta = denom != 0 ? 0.5 * (ys[k - 1] - ys[k + 1]) / denom : 0
+            guard delta.magnitude <= 1 else { break }
+            refinedLag = (Double(center - 2 + k) + delta) / Double(multiple)
+            multiple *= 2
+        }
+
         var bpm = 60.0 * fr / refinedLag
         let strength = min(max(bestValue / energy0, 0), 1)
 
