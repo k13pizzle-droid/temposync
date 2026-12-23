@@ -1,0 +1,78 @@
+# CI for TempoSync. Runs on every pull request and on pushes to main.
+#
+# - RoutineKit is pure Swift, so its check harness and tests also run on Linux (the same
+#   check a cloud session can run).
+# - BeatKit needs Accelerate and RhythmCoachCore needs SwiftData, so their tests run on macOS.
+# - The app job generates the Xcode project from App/project.yml and builds it for the
+#   simulator, unsigned. It is the "does a fresh clone build" check; nothing is run on a device.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  routinekit-linux:
+    name: RoutineKit (Linux)
+    runs-on: ubuntu-24.04
+    container: swift:6.4
+    steps:
+      - uses: actions/checkout@v4
+      - name: Swift version
+        run: swift --version
+      - name: Check harness
+        working-directory: Packages/RoutineKit
+        run: swift run RoutineKitCheck
+      - name: Tests
+        working-directory: Packages/RoutineKit
+        run: swift test
+
+  packages-macos:
+    name: Packages (macOS)
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Swift version
+        run: swift --version
+      - name: RoutineKit tests
+        working-directory: Packages/RoutineKit
+        run: swift test
+      - name: BeatKit tests
+        working-directory: Packages/BeatKit
+        run: swift test
+      - name: BeatKit check harness
+        working-directory: Packages/BeatKit
+        run: swift run BeatKitCheck
+      - name: RhythmCoachCore tests
+        working-directory: Packages/RhythmCoachCore
+        run: swift test
+
+  app-build:
+    name: App build (iOS Simulator)
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Xcode version
+        run: xcodebuild -version
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate the project
+        working-directory: App
+        run: ./generate.sh
+      # -destination only: adding -sdk iphonesimulator forces the embedded watchOS target
+      # onto the iOS SDK (see the README).
+      - name: Build
+        working-directory: App
+        run: |
+          xcodebuild -project TempoSync.xcodeproj -scheme TempoSync \
+            -destination 'platform=iOS Simulator,name=iPhone 17' \
+            -skipPackagePluginValidation \
+            build
