@@ -59,6 +59,9 @@ public enum WAVFile {
     // MARK: Read
 
     /// Read a mono/stereo 16-bit PCM WAV into a mono `AudioBuffer` (channels averaged).
+    ///
+    /// The header is not trusted: a missing or cut-short `fmt ` chunk, a channel count of 0 (or
+    /// more than 8) and a sample rate of 0 all throw rather than trap or decode with made-up values.
     public static func read(_ url: URL) throws -> AudioBuffer {
         let data = try Data(contentsOf: url)
         func u32(_ offset: Int) -> UInt32 {
@@ -78,6 +81,7 @@ public enum WAVFile {
         var channels: UInt16 = 1
         var sampleRate: UInt32 = 44100
         var bits: UInt16 = 16
+        var sawFmt = false
         var pcm: Data? = nil
 
         while offset + 8 <= data.count {
@@ -85,6 +89,9 @@ public enum WAVFile {
             let chunkSize = Int(u32(offset + 4))
             let body = offset + 8
             if chunkID == "fmt " {
+                // The fields read below sit in the first 16 bytes of the chunk body.
+                guard chunkSize >= 16, body + 16 <= data.count else { throw WAVError.missingFmt }
+                sawFmt = true
                 channels = u16(body + 2)
                 sampleRate = u32(body + 4)
                 bits = u16(body + 14)
@@ -95,7 +102,10 @@ public enum WAVFile {
             offset = body + chunkSize + (chunkSize % 2)   // chunks are word-aligned
         }
 
+        guard sawFmt else { throw WAVError.missingFmt }
         guard bits == 16 else { throw WAVError.unsupported("\(bits)-bit (only 16-bit supported)") }
+        guard (1...8).contains(channels) else { throw WAVError.unsupported("\(channels) channels") }
+        guard sampleRate > 0 else { throw WAVError.unsupported("sample rate 0") }
         guard let pcm else { throw WAVError.missingData }
 
         let frameCount = pcm.count / (2 * Int(channels))

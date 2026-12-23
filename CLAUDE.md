@@ -13,7 +13,7 @@ Beat-synced spin coaching for iOS (Rhythm Coach). Tempo data by GetSongBPM.
 
 The cloud container is Ubuntu, not a Mac. No Xcode, no Simulator, no signing, and no Swift unless the environment's setup script installs it (see `.claude/cloud-setup.sh`). What works well from the phone: reading code, planning a change, editing Swift with care, updating `ROADMAP.md` and `App/DEVICE_TESTING.md`, drafting release notes, writing up a bug Kevin hit on the bike.
 
-- Never say a build or test passed unless you ran it. If `swift` is on the PATH, `swift run RoutineKitCheck` inside `Packages/RoutineKit` is the only check that can pass on Linux. BeatKit needs Accelerate and RhythmCoachCore needs SwiftData, both Apple-only. Everything else is verified on the Mac.
+- Never say a build or test passed unless you ran it. If `swift` is on the PATH, `swift run RoutineKitCheck` and `swift test` inside `Packages/RoutineKit` are the only checks that can pass on Linux. BeatKit needs Accelerate and RhythmCoachCore needs SwiftData, both Apple-only. Everything else is verified on the Mac.
 - Commit to a branch named for the change and say so. Kevin pulls it down at his desk and runs it there.
 - Keep replies short on the phone: answer first, no wide tables, one question at a time.
 - This repo is public. Nothing personal, no client material, no API keys. `App/Sources/Secrets.swift` stays untracked.

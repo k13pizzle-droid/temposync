@@ -351,15 +351,142 @@ final class RoutineKitTests: XCTestCase {
 
     // MARK: Fuzz — grammar holds across the settings space
 
+    /// Everything `Grammar.validate` checks, plus three things it does not: the events cover a
+    /// whole-phrase song end to end with no gap or overlap, resistance cues strictly alternate,
+    /// and no countdown points at a moment before the song starts.
+    private func problems(in routine: Routine, for request: RoutineRequest) -> [String] {
+        var problems = Grammar.validate(routine, request: request)
+        var cursor = routine.startCount
+        for event in routine.events {
+            if event.startCount != cursor {
+                problems.append("gap or overlap at \(cursor) (next block starts at \(event.startCount))")
+                break
+            }
+            cursor = event.endCount
+        }
+        if cursor != routine.endCount { problems.append("blocks end at \(cursor), song ends at \(routine.endCount)") }
+        var resistanceUp = false
+        for cue in routine.events.flatMap({ $0.cues }) {
+            switch cue.type {
+            case .resistanceUp:
+                if resistanceUp { problems.append("resistance up cue while already up at \(cue.atCount)") }
+                resistanceUp = true
+            case .resistanceDown:
+                if !resistanceUp { problems.append("resistance down cue while already down at \(cue.atCount)") }
+                resistanceUp = false
+            case .countdown:
+                if cue.atCount < routine.startCount { problems.append("countdown before the song starts at \(cue.atCount)") }
+            default:
+                break
+            }
+        }
+        return problems
+    }
+
+    private static let allRoles: [SongRole?] = [nil] + SongRole.allCases
+    private static let allDials: [IntensityDial] = [.superEasy, .easy, .medium, .hard, .superHard]
+
+    /// The first `phrases` phrases of a plain pop shape, one section per run of the same type:
+    /// the kind of layout `StructurePrior` gives a song of that length.
+    private func shortSong(phrases: Int) -> [Section] {
+        let shape: [SectionType] = [.intro, .verse, .verse, .chorus, .verse, .verse, .chorus, .chorus,
+                                    .bridge, .chorus, .chorus, .outro]
+        var sections: [Section] = []
+        for type in shape.prefix(phrases) {
+            if let last = sections.last, last.type == type {
+                sections[sections.count - 1] = Section(type: type, startCount: last.startCount,
+                                                       counts: last.counts + 32)
+            } else {
+                sections.append(Section(type: type, startCount: sections.last?.endCount ?? 0, counts: 32))
+            }
+        }
+        return sections
+    }
+
     func testGrammarHoldsUnderFuzz() {
-        for seed in UInt64(0)..<60 {
+        // The sample anthem across every setting the app can send: all three skills, all five
+        // dial steps (the in-ride nudge reaches 0.0 and 1.0), both confidences, every class role
+        // and none, and a tempo either side of the 120 BPM Standing Climb gate.
+        let anthem = SampleSongs.edmAnthem().sections
+        var runs = 0
+        var failures: [String] = []
+        var standingClimbBelowGate = 0
+        for seed in UInt64(0)..<12 {
             for skill in SkillTier.allCases {
-                for dial in [IntensityDial.easy, .medium, .hard] {
+                for dial in Self.allDials {
                     for conf in MapConfidence.allCases {
-                        let req = SampleSongs.edmAnthem(seed: seed, skill: skill, intensity: dial, confidence: conf)
-                        let problems = Grammar.validate(gen.generate(req), request: req)
-                        XCTAssertEqual(problems, [],
-                                       "seed \(seed) skill \(skill.rawValue) dial \(dial.value) \(conf.rawValue)")
+                        for role in Self.allRoles {
+                            for bpm in [96.0, 128.0] {
+                                let req = RoutineRequest(
+                                    trackKey: "fuzz:\(role?.rawValue ?? "none")", bpm: bpm, sections: anthem,
+                                    confidence: conf, skillLevel: skill, intensity: dial,
+                                    seed: seed, classRole: role)
+                                let routine = gen.generate(req)
+                                runs += 1
+                                let climbs = routine.events.filter { $0.move.name == "Standing Climb" }.count
+                                if bpm < 120 { standingClimbBelowGate += climbs }
+                                var found = problems(in: routine, for: req)
+                                if bpm >= 120, climbs > 0 { found.append("Standing Climb at \(Int(bpm)) BPM") }
+                                if let first = found.first, failures.count < 12 {
+                                    failures.append("seed \(seed) skill \(skill.rawValue) dial \(dial.value) "
+                                        + "\(conf.rawValue) role \(role?.rawValue ?? "none") bpm \(Int(bpm)): \(first)")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        XCTAssertEqual(failures, [], "\(runs) runs")
+        XCTAssertEqual(runs, 12 * 3 * 5 * 2 * 9 * 2)
+        // The sweep has to reach the move the tempo gate guards, or it proves nothing about it.
+        XCTAssertGreaterThan(standingClimbBelowGate, 0, "Standing Climb never generated under 120 BPM")
+    }
+
+    func testGrammarHoldsOnShortSongs() {
+        // One to twelve phrases: the settle window, the build phrase and the forced step-down all
+        // have edge cases when a song is only a few phrases long.
+        var runs = 0
+        var failures: [String] = []
+        for phrases in 1...12 {
+            let sections = shortSong(phrases: phrases)
+            for seed in UInt64(0)..<4 {
+                for skill in SkillTier.allCases {
+                    for dial in Self.allDials {
+                        for role in Self.allRoles {
+                            for bpm in [96.0, 128.0] {
+                                let req = RoutineRequest(
+                                    trackKey: "short:\(phrases)", bpm: bpm, sections: sections,
+                                    confidence: seed % 2 == 0 ? .learned : .prior, skillLevel: skill,
+                                    intensity: dial, seed: seed, classRole: role)
+                                runs += 1
+                                if let first = problems(in: gen.generate(req), for: req).first, failures.count < 12 {
+                                    failures.append("\(phrases) phrases seed \(seed) skill \(skill.rawValue) "
+                                        + "dial \(dial.value) role \(role?.rawValue ?? "none") bpm \(Int(bpm)): \(first)")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        XCTAssertEqual(failures, [], "\(runs) runs")
+        XCTAssertEqual(runs, 12 * 4 * 3 * 5 * 9 * 2)
+    }
+
+    func testBookendSongsStayEasyAtEveryDialStep() {
+        // A warm-up or cooldown never goes above the moderate tier, whatever the dial says.
+        let anthem = SampleSongs.edmAnthem().sections
+        for seed in UInt64(0)..<12 {
+            for role in [SongRole.warmup, .cooldown] {
+                for dial in Self.allDials {
+                    for bpm in [96.0, 128.0] {
+                        let routine = gen.generate(RoutineRequest(
+                            trackKey: "bookend", bpm: bpm, sections: anthem, confidence: .learned,
+                            skillLevel: .three, intensity: dial, seed: seed, classRole: role))
+                        let hardest = routine.events.map { $0.move.intensityTier }.max() ?? .recovery
+                        XCTAssertLessThanOrEqual(hardest, .moderate,
+                            "\(role.rawValue) seed \(seed) dial \(dial.value) bpm \(Int(bpm))")
                     }
                 }
             }

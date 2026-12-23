@@ -63,15 +63,44 @@ r.expect("energy jump located within 1.0 s on every fixture",
          scores.allSatisfy { ($0.sectionErrorSeconds ?? .infinity) <= 1.0 })
 
 print("\nHalf/double disambiguation (spec §B6.2) — knownBPM from GetSongBPM cache:")
-// A fixture whose true tempo (85) folds ambiguously; without a prior the folder may pick 170.
-// With knownBPM the estimator must snap to the correct octave.
+// The blind estimate on this 85 BPM fixture is already about 85, so knownBPM: 85 would prove
+// nothing: the check would pass with the octave snap deleted. A reference an octave away (a
+// service listing the song in double time) is what shows the snap working.
 let ambiguous = SyntheticFixtures.clickTrack(name: "click-85bpm", bpm: 85, durationSeconds: 24,
                                              energyJumpAt: 12)
 let withoutPrior = analyzer.analyze(ambiguous.buffer)
-let withPrior = analyzer.analyze(ambiguous.buffer, knownBPM: 85)
-print(String(format: "  without prior: %.1f BPM   with knownBPM=85: %.1f BPM",
+let withPrior = analyzer.analyze(ambiguous.buffer, knownBPM: 170)
+print(String(format: "  without prior: %.1f BPM   with knownBPM=170: %.1f BPM",
              withoutPrior.tempo.bpm, withPrior.tempo.bpm))
-r.expect("knownBPM snaps estimate to the correct octave", abs(withPrior.tempo.bpm - 85) <= 2)
+r.expect("blind estimate is the fixture's own tempo", abs(withoutPrior.tempo.bpm - 85) <= 2)
+r.expect("knownBPM an octave up snaps the estimate to that octave", abs(withPrior.tempo.bpm - 170) <= 2)
+
+print("\nFirst frame (audio that starts mid-music has no onset at t = 0):")
+// A steady bed of two tones from the first sample, and a click track cut so the window opens
+// between two clicks. The offline detector used to measure the first frame against silence, which
+// made its whole spectrum one false onset; the streaming analyzer never did.
+let midMusic: AudioBuffer = {
+    let clicks = SyntheticFixtures.clickTrack(name: "mid-music", bpm: 128, durationSeconds: 8, quietGain: 0.5)
+    let sampleRate = clicks.buffer.sampleRate
+    var samples = Array(clicks.buffer.samples.dropFirst(Int(0.13 * sampleRate)))
+    for i in 0..<samples.count {
+        let t = Double(i) / sampleRate
+        samples[i] += Float(0.2 * sin(2 * Double.pi * 220 * t) + 0.1 * sin(2 * Double.pi * 3300 * t))
+    }
+    return AudioBuffer(samples: samples, sampleRate: sampleRate)
+}()
+let midEnvelope = OnsetDetector().onsetEnvelope(midMusic)
+r.expect("offline envelope starts at 0", midEnvelope.values.first == 0)
+let midOffline = analyzer.analyze(midMusic)
+let midStreamer = StreamingAnalyzer(sampleRate: midMusic.sampleRate)
+midStreamer.feed(midMusic.samples)
+let midStreamed = midStreamer.finalize().analysis
+print(String(format: "  offline %.3f BPM (strength %.3f)   streaming %.3f BPM (strength %.3f)",
+             midOffline.tempo.bpm, midOffline.tempo.strength,
+             midStreamed.tempo.bpm, midStreamed.tempo.strength))
+r.expect("offline and streaming analysis agree on the same audio",
+         abs(midOffline.tempo.bpm - midStreamed.tempo.bpm) < 1e-9
+            && abs(midOffline.tempo.strength - midStreamed.tempo.strength) < 1e-9)
 
 print("\nExtra tempo coverage (sweep across the spin range):")
 var sweepScores: [FixtureScore] = []
@@ -86,6 +115,31 @@ r.expect("swept tempo accuracy ≥ 90%", sweepSummary.tempoAccuracy >= 0.90,
          String(format: "(got %.0f%%)", sweepSummary.tempoAccuracy * 100))
 r.expect("swept phase accuracy ≥ 90%", sweepSummary.phaseAccuracy >= 0.90,
          String(format: "(got %.0f%%)", sweepSummary.phaseAccuracy * 100))
+
+print("\nTempo precision over a whole song (240 s fixtures):")
+// The 20 and 30 second fixtures above cannot see a tempo that is a few tenths of a BPM out. Four
+// minutes can: 0.3 BPM out at 100 BPM is more than a whole beat of drift by the last bar.
+func medianBeatErrorMs(estimated: [Double], truth: [Double]) -> Double {
+    guard !estimated.isEmpty, !truth.isEmpty else { return .infinity }
+    let errors = truth.map { beat in estimated.map { abs($0 - beat) }.min()! }.sorted()
+    let mid = errors.count / 2
+    return 1000 * (errors.count % 2 == 0 ? (errors[mid - 1] + errors[mid]) / 2 : errors[mid])
+}
+var longTempoOK = true
+var longPhaseOK = true
+for bpm in [100.0, 128.0, 174.0] {
+    let f = SyntheticFixtures.clickTrack(name: "long-\(Int(bpm))", bpm: bpm, durationSeconds: 240)
+    let analysis = analyzer.analyze(f.buffer)
+    let whole = medianBeatErrorMs(estimated: analysis.grid.beatTimes, truth: f.trueBeatTimes)
+    let lastTenth = Array(f.trueBeatTimes.suffix(max(8, f.trueBeatTimes.count / 10)))
+    let tail = medianBeatErrorMs(estimated: analysis.grid.beatTimes, truth: lastTenth)
+    print(String(format: "  true %6.1f  est %8.3f  phase %5.1fms whole song, %5.1fms over the last tenth",
+                 bpm, analysis.tempo.bpm, whole, tail))
+    if abs(analysis.tempo.bpm - bpm) > 0.05 { longTempoOK = false }
+    if whole > ScoringHarness.phaseTargetMs || tail > ScoringHarness.phaseTargetMs { longPhaseOK = false }
+}
+r.expect("tempo within 0.05 BPM on every 240 s fixture", longTempoOK)
+r.expect("beat phase ≤ 50 ms across the whole song and over its last tenth", longPhaseOK)
 
 // MARK: Real-song fixture set (spec open question 3)
 

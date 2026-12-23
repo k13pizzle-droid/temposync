@@ -2,8 +2,48 @@ import Foundation
 
 /// A remote tempo-lookup service (the BPM Resolver's network rung).
 public protocol BPMLookupService: Sendable {
-    /// Returns the track's BPM, or nil if the service doesn't know it. Throws on transport errors.
+    /// Returns the track's BPM, or nil when the service answered and does not know the song.
+    /// Throws when the service could not be asked or gave no usable answer: offline, timed out,
+    /// cancelled, an HTTP error status, a rejected key, a rate limit. The difference matters to the
+    /// waterfall, which remembers a nil as a miss for a week and never remembers a throw.
     func lookupBPM(title: String, artist: String) async throws -> Double?
+}
+
+/// Why a tempo service gave no usable answer. None of these mean "no such song".
+public enum BPMLookupError: Error, Sendable, Equatable {
+    /// The HTTP status was outside 200 to 299 (GetSongBPM answers a rejected key with 401).
+    case httpStatus(Int)
+    /// The service sent its own error message instead of results (Deezer does this with HTTP 200,
+    /// for a quota error among others).
+    case serviceError(String)
+    /// The body was not the JSON shape this client reads.
+    case unreadableResponse
+}
+
+/// Checks shared by the tempo services, so a failed request is never read as "no such song".
+enum BPMLookupResponse {
+    static func requireSuccess(_ response: URLResponse) throws {
+        guard let http = response as? HTTPURLResponse else { throw BPMLookupError.unreadableResponse }
+        guard (200..<300).contains(http.statusCode) else {
+            throw BPMLookupError.httpStatus(http.statusCode)
+        }
+    }
+
+    /// The body as a JSON object. Throws if it is not one, or if it is a top-level error message:
+    /// `{"error": "Invalid API Key, or inactive."}` from GetSongBPM, or
+    /// `{"error": {"type": ..., "message": ..., "code": ...}}` from Deezer.
+    static func jsonObject(from data: Data) throws -> [String: Any] {
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw BPMLookupError.unreadableResponse
+        }
+        if let failure = root["error"] {
+            let message = (failure as? String)
+                ?? ((failure as? [String: Any])?["message"] as? String)
+                ?? "error"
+            throw BPMLookupError.serviceError(message)
+        }
+        return root
+    }
 }
 
 /// Short-timeout session shared by the tempo services: a dead network must degrade to "BPM est."
@@ -39,20 +79,36 @@ public struct GetSongBPMService: BPMLookupService {
             URLQueryItem(name: "type", value: "both"),
             URLQueryItem(name: "lookup", value: "song:\(title) artist:\(artist)"),
         ]
-        guard let url = components.url else { return nil }
-        let (data, _) = try await session.data(from: url)
-        return Self.parseBPM(from: data, title: title, artist: artist)
+        guard let url = components.url else { throw URLError(.badURL) }
+        let (data, response) = try await session.data(from: url)
+        try BPMLookupResponse.requireSuccess(response)
+        return try Self.bpm(inSearchResponse: data, title: title, artist: artist)
     }
 
     /// Parse the search response and pick the best title/artist match. STRICT: if no entry matches
     /// the artist, returns nil — live probing showed their search ranks obscure covers first (e.g.
     /// "Levels" → Nonpoint at 100 BPM before any Avicii result), so a first-result fallback would
     /// hand back confidently wrong tempos. A miss is honest; a wrong lock is not.
-    /// Static + synchronous so it unit-tests without a network.
+    /// Static + synchronous so it unit-tests without a network. Also nil for a body that is an
+    /// error or cannot be read; `lookupBPM` uses the throwing form below to tell those apart.
     public static func parseBPM(from data: Data, title: String, artist: String) -> Double? {
-        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
-        // Error shape: {"search": {"error": "..."}} — array shape is the success case.
-        guard let results = root["search"] as? [[String: Any]], !results.isEmpty else { return nil }
+        try? bpm(inSearchResponse: data, title: title, artist: artist)
+    }
+
+    /// The same parse, but only "the service has no such song" comes back as nil. A rejected key,
+    /// any other error message, and a body that cannot be read all throw.
+    static func bpm(inSearchResponse data: Data, title: String, artist: String) throws -> Double? {
+        let root = try BPMLookupResponse.jsonObject(from: data)
+        // {"search": {"error": "no result"}} is how the service says it has no such song. Any other
+        // message there is a failure. The array shape is the success case.
+        if let failure = (root["search"] as? [String: Any])?["error"] as? String {
+            if failure.trimmingCharacters(in: .whitespaces).lowercased() == "no result" { return nil }
+            throw BPMLookupError.serviceError(failure)
+        }
+        guard let results = root["search"] as? [[String: Any]] else {
+            throw BPMLookupError.unreadableResponse
+        }
+        guard !results.isEmpty else { return nil }
 
         struct Candidate { let bpm: Double; let title: String; let artist: String }
         let candidates: [Candidate] = results.compactMap { entry in

@@ -26,6 +26,48 @@ final class RhythmCoachCoreTests: XCTestCase {
         XCTAssertEqual(clock.position(at: 2.0).beatIndex, 2)
     }
 
+    func testBeatClockSurvivesTimesThatAreNotNumbers() {
+        // MPMusicPlayerController can report NaN for the playback time around a track change, and
+        // Int(Double.nan) is a runtime trap. Every one of these used to crash the ride.
+        let origin = BeatPosition(beatIndex: 0, phase: 0, countInPhrase: 0, phraseIndex: 0)
+        let clock = BeatClock(bpm: 128, beatOffset: 0)
+        for time in [Double.nan, .infinity, -.infinity, 1e300, -1e300, .greatestFiniteMagnitude] {
+            XCTAssertEqual(clock.position(at: time), origin, "time \(time)")
+        }
+        // A tempo or offset that is not a finite number has no grid to be on either.
+        for bpm in [Double.nan, .infinity, -.infinity, 0, -128, 1e300] {
+            XCTAssertEqual(BeatClock(bpm: bpm).position(at: 10), origin, "bpm \(bpm)")
+        }
+        for offset in [Double.nan, .infinity, -.infinity, -1e300] {
+            XCTAssertEqual(BeatClock(bpm: 128, beatOffset: offset).position(at: 10), origin, "offset \(offset)")
+        }
+        // The largest sane inputs still count normally: ten hours in at 200 BPM is beat 120,000.
+        let late = BeatClock(bpm: 200).position(at: 36_000)
+        XCTAssertEqual(late.beatIndex, 120_000)
+        XCTAssertEqual(late.phraseIndex, 3_750)
+        XCTAssertEqual(late.countInPhrase, 0)
+    }
+
+    func testLiveCoachSurvivesATimeThatIsNotANumber() {
+        // The same NaN reaches LiveCoach.frame(at:) from the app's display-refresh loop. It has to
+        // come back as the frame for the top of the song, not crash.
+        let (routine, req) = standardRoutine()
+        let coach = LiveCoach(routine: routine, clock: BeatClock(bpm: req.bpm, beatOffset: 0),
+                              sections: req.sections, confidence: .learned)
+        for time in [Double.nan, .infinity, -.infinity] {
+            XCTAssertEqual(coach.frame(at: time), coach.frame(at: 0), "time \(time)")
+        }
+        // A clock built on a tempo that is not a finite number: no position, and an RPM readout
+        // of 0 rather than a trap in the conversion to Int.
+        for bpm in [Double.nan, .infinity] {
+            let broken = LiveCoach(routine: routine, clock: BeatClock(bpm: bpm, beatOffset: 0),
+                                   sections: req.sections, confidence: .learned)
+            let frame = broken.frame(at: 12)
+            XCTAssertEqual(frame.count, 0, "bpm \(bpm)")
+            XCTAssertEqual(frame.suggestedRPM, 0, "bpm \(bpm)")
+        }
+    }
+
     // MARK: RoutinePlayer
 
     private func standardRoutine() -> (Routine, RoutineRequest) {
@@ -47,10 +89,17 @@ final class RhythmCoachCoreTests: XCTestCase {
         let (routine, _) = standardRoutine()
         let player = RoutinePlayer(routine: routine)
         // Find a move that needs resistance and confirm the player reports resistance up during it.
-        if let resEvent = routine.events.first(where: { $0.move.needsResistance }) {
-            let s = player.state(atCount: resEvent.startCount)
-            XCTAssertTrue(s.resistanceUp)
+        // (An `if let` here passed without checking anything when no such move was generated.)
+        guard let resEvent = routine.events.first(where: { $0.move.needsResistance }) else {
+            return XCTFail("sample song generated no move that needs resistance")
         }
+        XCTAssertTrue(player.state(atCount: resEvent.startCount).resistanceUp)
+        // And it is not simply always up: before the first resistance cue the dial is down.
+        let firstUp = routine.events.flatMap(\.cues).filter { $0.type == .resistanceUp }.map(\.atCount).min()
+        guard let firstUp, firstUp > routine.startCount else {
+            return XCTFail("sample song has no resistance-up cue after its first count")
+        }
+        XCTAssertFalse(player.state(atCount: firstUp - 1).resistanceUp)
     }
 
     // MARK: LiveCoach — cue confidence
@@ -84,6 +133,30 @@ final class RhythmCoachCoreTests: XCTestCase {
         }
     }
 
+    func testLiveCoachHidesCountdownsItIsHandedWhenTheMapIsAPrior() {
+        // The test above cannot fail through LiveCoach's own gate: the generator emits no countdown
+        // cues for a prior map, so there is nothing to hide. Here the routine is built as learned,
+        // so it carries countdowns, and the coach is told the map is only a prior. Every count
+        // where the player has a live countdown must still show no countdown text.
+        let req = SampleSongs.edmAnthem(confidence: .learned)
+        let routine = RoutineGenerator().generate(req)
+        let player = RoutinePlayer(routine: routine)
+        let prior = LiveCoach(routine: routine, clock: BeatClock(bpm: req.bpm, beatOffset: 0),
+                              sections: req.sections, confidence: .prior)
+        let learned = LiveCoach(routine: routine, clock: BeatClock(bpm: req.bpm, beatOffset: 0),
+                                sections: req.sections, confidence: .learned)
+        let period = 60.0 / req.bpm
+        var liveCountdowns = 0
+        for count in routine.startCount..<routine.endCount {
+            guard player.state(atCount: count).activeCountdown != nil else { continue }
+            liveCountdowns += 1
+            let time = (Double(count) + 0.5) * period
+            XCTAssertNil(prior.frame(at: time).countdownText, "prior coach showed a countdown at count \(count)")
+            XCTAssertNotNil(learned.frame(at: time).countdownText, "learned coach hid a countdown at count \(count)")
+        }
+        XCTAssertGreaterThan(liveCountdowns, 0, "the learned routine must carry countdowns for this to mean anything")
+    }
+
     // MARK: StructurePrior → generator integration
 
     func testStructurePriorProducesValidRoutine() {
@@ -103,6 +176,46 @@ final class RhythmCoachCoreTests: XCTestCase {
             XCTAssertEqual(Grammar.validate(RoutineGenerator().generate(req), request: req), [],
                            "generator grammar must hold on \(genre) prior sections")
         }
+    }
+
+    func testStructurePriorStillGivesARideWhenTheDurationIsUnusable() {
+        // The app passes the player's duration straight in. Zero and negative used to return no
+        // sections (an empty routine: the rider saw "—" for the whole song) and +infinity trapped
+        // in the conversion to Int. All of them now mean "length unknown" and get the same layout
+        // as a six-minute song.
+        let prior = StructurePrior()
+        for genre in Genre.allCases {
+            let expected = prior.sections(bpm: 128, durationSeconds: StructurePrior.unknownDurationSeconds,
+                                          genre: genre)
+            XCTAssertEqual(expected.last?.endCount, 24 * 32, "six minutes at 128 BPM is 24 phrases")
+            for duration in [0, -1, -210, Double.nan, .infinity, -.infinity] {
+                let sections = prior.sections(bpm: 128, durationSeconds: duration, genre: genre)
+                XCTAssertEqual(sections, expected, "\(genre), duration \(duration)")
+            }
+            let req = RoutineRequest(trackKey: "unknown-\(genre.rawValue)", bpm: 128, sections: expected,
+                                     confidence: .prior, skillLevel: .two, intensity: .medium, seed: 1)
+            let routine = RoutineGenerator().generate(req)
+            XCTAssertFalse(routine.events.isEmpty, "\(genre): the fallback layout must produce a ride")
+            XCTAssertEqual(Grammar.validate(routine, request: req), [])
+        }
+    }
+
+    func testStructurePriorSurvivesAbsurdLengthsAndTempos() {
+        let prior = StructurePrior()
+        // A finite but absurd duration is capped rather than laid out phrase by phrase forever
+        // (or trapping once the phrase count no longer fits in Int).
+        for duration in [1e9, 1e30, Double.greatestFiniteMagnitude] {
+            let sections = prior.sections(bpm: 128, durationSeconds: duration)
+            XCTAssertEqual(sections.last?.endCount, 4096 * 32, "duration \(duration)")
+            XCTAssertEqual(sections.first?.type, .intro)
+            XCTAssertEqual(sections.last?.type, .outro)
+        }
+        // No usable tempo means no beat grid: no sections, and no trap (+infinity used to trap).
+        for bpm in [0, -128, Double.nan, .infinity, -.infinity] {
+            XCTAssertEqual(prior.sections(bpm: bpm, durationSeconds: 210), [], "bpm \(bpm)")
+        }
+        // Ordinary lengths are untouched: 210 s at 128 BPM is 14 phrases.
+        XCTAssertEqual(prior.sections(bpm: 128, durationSeconds: 210).last?.endCount, 14 * 32)
     }
 
     // MARK: SectionCapture → generator integration (the learning loop end to end)
@@ -272,9 +385,11 @@ final class RhythmCoachCoreTests: XCTestCase {
         // The 94-BPM song should win warm-up; the 88-BPM song cooldown; a slow song takes the climb.
         XCTAssertEqual(plan.songs.first?.song.trackKey, "a")
         XCTAssertEqual(plan.songs.last?.song.trackKey, "f")
-        if let climb = plan.songs.first(where: { $0.role == .climb }) {
-            XCTAssertLessThan(climb.song.bpm ?? 999, 115, "climb should get a slow song")
+        // (An `if let` here passed without checking anything when the plan had no climb.)
+        guard let climb = plan.songs.first(where: { $0.role == .climb }) else {
+            return XCTFail("a 30-minute plan from ten songs should include a climb")
         }
+        XCTAssertLessThan(climb.song.bpm ?? 999, 115, "climb should get a slow song")
         // No duplicates.
         XCTAssertEqual(Set(plan.songs.map { $0.song.trackKey }).count, plan.songs.count)
         // Duration roughly fits the format (±30%).
@@ -289,6 +404,43 @@ final class RhythmCoachCoreTests: XCTestCase {
         XCTAssertEqual(plan.songs.map { $0.song.trackKey }, Array(expectedKeys))
         XCTAssertEqual(plan.songs.first?.role, .warmup)
         XCTAssertEqual(plan.songs.last?.role, .cooldown)
+    }
+
+    func testPlanReorderCountsARepeatedTrackOnce() {
+        let planner = ClassPlanner()
+        let ten = fixtureClassSongs()
+
+        // Five entries, three tracks. Sized for five, the arc filled both climbs and the warm-up
+        // and had nothing left for the cooldown.
+        let five = [ten[0], ten[0], ten[1], ten[1], ten[5]]
+        let short = planner.plan(songs: five, format: .thirty, reorder: true, style: .climbs)
+        XCTAssertEqual(short.songs.map { $0.role }, [.warmup, .climb, .cooldown])
+
+        // Ten tracks with two of them repeated, in every format and style: no track twice, and the
+        // roles are a whole arc for the number of songs (the long classes used to lose their
+        // recovery songs).
+        var repeats = ten
+        repeats.insert(ten[2], at: 5)
+        repeats.append(ten[0])
+        for format in ClassFormat.allCases {
+            for style in ClassStyle.allCases {
+                let plan = planner.plan(songs: repeats, format: format, reorder: true, style: style)
+                let keys = plan.songs.map { $0.song.trackKey }
+                XCTAssertEqual(Set(keys).count, keys.count, "\(format.minutes) min, \(style)")
+                XCTAssertEqual(plan.songs.map { $0.role },
+                               planner.arc(count: plan.songs.count, style: style),
+                               "\(format.minutes) min, \(style)")
+            }
+        }
+
+        // Keeping the playlist's order keeps a repeat where the playlist has it.
+        let kept = planner.plan(songs: repeats, format: .sixty, reorder: false)
+        XCTAssertEqual(kept.songs.map { $0.song.trackKey }, repeats.map { $0.trackKey })
+
+        // One track twice is one song, which is not a class to arrange.
+        let one = planner.plan(songs: [ten[0], ten[0]], format: .fifteen, reorder: true)
+        XCTAssertEqual(one.songs.map { $0.song.trackKey }, ["a"])
+        XCTAssertFalse(one.reordered)
     }
 
     func testClassStylesReshapeArc() {

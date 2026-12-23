@@ -13,7 +13,7 @@ struct OnboardingView: View {
                  text: "TempoSync turns any playlist into a coached spin class. Moves, sprints, and recovery, choreographed to every song's beat, right on your handlebars.")
             page(icon: "music.note.list",
                  title: "It needs two things",
-                 text: "Access to Apple Music, to see what's playing and queue your class. That's it. All analysis runs on your phone, and nothing is recorded or uploaded, ever.")
+                 text: "Access to Apple Music, to see what's playing and queue your class. That's it. Your audio never leaves your phone. To look up a song's tempo, the app may send its title and artist to Deezer and GetSongBPM.")
             VStack(spacing: 24) {
                 Image(systemName: "waveform.badge.magnifyingglass")
                     .font(.system(size: 64)).foregroundStyle(.tint)

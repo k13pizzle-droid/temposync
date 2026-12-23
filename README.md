@@ -2,8 +2,9 @@
 
 *Beat-synced spin coaching for iOS. Tempo data by [GetSongBPM](https://getsongbpm.com).*
 
-Rhythm Coach + RunSync, per `tempo-sync-spec-v2.md`. This repo currently contains the two
-**pure-Swift core-IP packages** from the kickoff prompt (steps 1–2), built and verified.
+Rhythm Coach, per `tempo-sync-spec-v2.md` (RunSync, the spec's other product, is shelved; see
+below). This repo contains three **pure-Swift packages** and the iOS app built on them, with its
+Watch, widget, and Apple TV (demo scaffold) targets.
 
 ## What's here
 
@@ -23,23 +24,25 @@ everything RunSync lives in `Shelved/RunSync/` with its own README for later rev
 
 ## Toolchain note (important)
 
-This machine has the **Swift command-line toolchain but not full Xcode**. Consequences:
+- `swift build` / `swift run` need only the Swift command-line toolchain.
+- `swift test` on a Mac needs **full Xcode** — neither XCTest nor Swift Testing ships with the
+  Command Line Tools.
+- RoutineKit has no platform imports, so it also builds and tests on Linux. BeatKit imports
+  Accelerate and RhythmCoachCore imports SwiftData, so those two build only on a Mac.
+- CI (`.github/workflows/ci.yml`) runs on every pull request: RoutineKit's check harness and tests
+  on Linux, the tests of all three packages plus `BeatKitCheck` on macOS, and an unsigned simulator
+  build of the app.
 
-- `swift build` / `swift run` work — so the packages compile and run here.
-- `swift test` does **not** work — neither XCTest nor Swift Testing ships with the Command Line
-  Tools. Install full Xcode to run the test suites.
-
-To keep the core IP verifiable *today*, each package ships two ways to check it:
+So the core IP can be checked without Xcode, the two engine packages each ship two ways to check it:
 
 | Command | Needs Xcode? | What it does |
 |---|---|---|
-| `swift run RoutineKitCheck` | no | Runs every §B4 grammar rule + a 2,160-run fuzz sweep, prints ✅/❌ |
-| `swift run BeatKitCheck`    | no | Generates the 100/128/174 BPM fixtures, round-trips WAV, scores vs the §B3 bar |
-| `swift test` (in either package) | **yes** | The full XCTest suite (mirrors the Check harnesses) |
+| `swift run RoutineKitCheck` | no | Runs every §B4 grammar rule, the golden snapshots, and a 48,600-run fuzz sweep, prints ✅/❌ |
+| `swift run BeatKitCheck`    | no (Mac only) | Generates the 100/128/174 BPM fixtures, round-trips WAV, scores vs the §B3 bar |
+| `swift test` (in any of the three packages) | **yes, on a Mac** | The full XCTest suite |
 
-The `*Check` executables and the XCTest suites assert the same things — the Checks exist so the
-grammar and DSP are provable without Xcode; the XCTest suites are your real CI/dev workflow once
-Xcode is installed.
+The `*Check` executables assert the core of what the XCTest suites assert — the Checks exist so the
+grammar and DSP are provable without Xcode. The XCTest suites cover more cases and are what CI runs.
 
 ### Installing Xcode
 ```bash
@@ -60,19 +63,29 @@ Every §B4 grammar rule is enforced by the generator and independently re-checke
 - **Section affinity** — moves only appear in sections they belong to (verse/chorus/drop/…).
 - **Resistance-floor precedence** — every out-of-saddle / upper-body / climb move is preceded by an
   "add resistance" cue.
-- **Density cap** — ≤ 1 upper-body block per 2 phrases (64 counts).
-- **Mandatory recovery** — never 3 consecutive peak phrases; a recovery phrase is forced after 2.
+- **Density cap** — a continuous run of upper-body work lasts at most 32 counts, and at least 16
+  counts of leg work separate one run from the next.
+- **Mandatory step-down** — never 3 consecutive peak phrases; the phrase after 2 peaks drops below
+  peak (Standing Run where the section allows it, Seated Flat otherwise).
 - **Lead-leg alternation** — a switch cue ~every 2 phrases.
 - **Determinism** — same `(track, seed)` → identical routine; different seed or track key → different.
 - **Skill gating & intensity dial** — no move above the rider's skill; the dial biases effort tier.
 
-Verified: all rules pass, and a **2,160-generation fuzz sweep** (120 seeds × 3 skills × 3 dials ×
-2 confidences) produces **zero grammar violations**.
+Verified: all rules pass, and the fuzz sweep in `RoutineKitCheck` produces **zero grammar
+violations** over 48,600 generations:
+
+- 16,200 on the sample song: 30 seeds × 3 skills × all 5 dial steps × 2 confidences × every class
+  role and none × 96 and 128 BPM (either side of the 120 BPM Standing Climb gate).
+- 12,960 on songs of 1 to 12 phrases.
+- 19,440 on 60 random section lists that are on the 4-count grid but are not whole phrases.
+
+The XCTest suite runs the same three sweeps, the first over 12 seeds instead of 30.
 
 ## BeatKit — the audio-understanding spike (§B3, open question 1)
 
 Offline pipeline: `AudioBuffer` → spectral-flux **onset envelope** (vDSP FFT) → **autocorrelation
-tempo** (with parabolic sub-lag refinement + half/double folding) → **beat-phase lock** →
+tempo** (with parabolic sub-lag refinement, a second refinement on multiples of the beat lag, and
+half/double folding) → **beat-phase lock** →
 **section detection** (energy-step + phrase snap). Reads/writes 16-bit PCM WAV for fixtures.
 
 Scored against the spec's success bar on synthetic click tracks:
@@ -80,8 +93,9 @@ Scored against the spec's success bar on synthetic click tracks:
 | Metric | Spec bar | Result |
 |---|---|---|
 | Tempo accuracy (within half/double) | ≥ 90% | **100%** (canonical 3 + 15-tempo sweep) |
-| Beat-phase error | ≤ 50 ms | **100% pass** (14.8–41.0 ms on canonical 3) |
-| Section boundary (energy jump) | — | located within 0.03–0.48 s |
+| Beat-phase error | ≤ 50 ms | **100% pass** (under 7 ms on canonical 3) |
+| Tempo held over a whole song | — | within 0.05 BPM on 240 s fixtures, beat phase under 10 ms to the end |
+| Section boundary (energy jump) | — | located within 0.5 s |
 | Half/double via `knownBPM` (GetSongBPM prior) | — | snaps to correct octave |
 
 **Open-question 1 is answered: hand-rolled Accelerate DSP clears the bar — no need to compile aubio.**
@@ -109,7 +123,7 @@ Third pure-Swift package: `BeatClock` + `RoutinePlayer` + `LiveCoach` (turn a co
 title/artist → reference BPM, seeded from the fixture set — Mode H's real-tempo fix and Mode S's
 half/double killer), and SwiftData `TrackTempoRecord` / `SectionMapRecord` with a higher-quality-replace
 store. Platform I/O is behind protocols (`MicAudioSource` with hardware capture timestamps,
-`NowPlayingSource`) so all of it is macOS-unit-tested — **14 tests**, including two integration tests
+`NowPlayingSource`) so all of it is macOS-unit-tested — **49 tests**, including two integration tests
 proving `StructurePrior → generator` and `capture → generator` both yield grammar-valid routines, plus
 the `ModeSClockEstimator` (phase convergence + "tap the 1" reset).
 
@@ -132,6 +146,7 @@ iOS 17+ simulator.
 ```bash
 cd App
 ./generate.sh          # regenerates the project; keeps your signing team (Signing.xcconfig)
+                       # first run also creates Sources/Secrets.swift (gitignored), empty key
 # NOTE: -destination only — never add `-sdk iphonesimulator`, which forces the embedded
 # watchOS target onto the iOS SDK and fails with "WatchKit unresolved".
 xcodebuild -project TempoSync.xcodeproj -scheme TempoSync \
@@ -155,16 +170,23 @@ probing showed GetSongBPM ranks obscure covers first (Avicii "Levels" is unfinda
 so an honest miss always beats a confidently wrong tempo. First hit is cached on-device forever. **Mode S (mic) UI is shelved** per device-testing feedback — the
 code stays dormant in `LiveCoachViewModel` for the future calibration ride.
 
+**Since round 3:** a downloaded track is now measured on the phone from its own audio before any
+network lookup (`AssetTempoAnalyzer`), which also gives it a learned section map. The calibration
+ride has shipped (home screen, "Calibrate a playlist") and is the one place the app uses the
+microphone; live mic coaching (Mode S) is still dormant. `generate.sh` writes
+`App/Sources/Secrets.swift` with an empty key, so a fresh clone looks tempos up with Deezer only
+until a GetSongBPM key is put there or pasted in Settings.
+
 ## Next milestone
 
-**Calibration ride (full-song SectionMap capture)** — the one thing that fixes section *timing*
-(when the chorus actually hits), which today is still a template guess: no service provides section
-maps and DRM blocks direct audio analysis, so the only path is the shelved mic mode listening to one
-speaker playthrough. Plan: accumulate onset/energy envelopes across the whole ride, segment at ride
-end, store via `SectionMapStore` keyed by the now-playing track → Mode H flips to `learned`.
+The milestone this section used to describe, the **calibration ride** (full-song SectionMap capture
+from one speaker playthrough), has shipped, and downloaded tracks are learned from their own audio
+without one. Section timing is still a template guess for a track the app has not learned: a
+streamed-only track before its calibration ride, or a track whose analysis found no steady beat.
+What comes next is tracked in [`ROADMAP.md`](ROADMAP.md).
 
 ## Not yet built (Phase 1+)
 
-MusicKit + Spotify adapters, watchOS haptics, skill tiers 3+ (spec Phase 1); shareable routines,
+MusicKit + Spotify adapters, skill tiers above 3 (spec Phase 1); shareable routines,
 genre-tuned priors, community section maps (Phase 2). RunSync returns as a separate app (see
 `Shelved/RunSync/README.md`).
