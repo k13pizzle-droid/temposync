@@ -22,7 +22,7 @@ public enum SectionType: String, Sendable, Codable, CaseIterable, Hashable {
 }
 
 /// Effort tier of a move. Ordered so the generator can bias selection by the intensity dial
-/// and so the "2 consecutive peak phrases → mandatory recovery" rule can be evaluated.
+/// and so the "2 consecutive peak phrases → mandatory step-down" rule can be evaluated.
 public enum IntensityTier: Int, Sendable, Codable, CaseIterable, Comparable, Hashable {
     case recovery = 0
     case moderate = 1

@@ -12,7 +12,8 @@ import Foundation
 ///   · long peak sections open with a build phrase (standing run) before the signature move hits
 ///   · CHOREOGRAPHY songs give a recurring set (push-ups, tap-backs…) alternate phrases all song
 ///   · bridge/breakdown may layer ONE upper-body accent block at their top (density-capped)
-///   · after 2 consecutive peak phrases a recovery phrase is forced (safety canon, unchanged)
+///   · after 2 consecutive peak phrases the next phrase steps down below peak: standing run
+///     where the section allows it, the base ride otherwise (never 3 peak phrases in a row)
 /// Cues (form/countdown) fire only on actual move *transitions*, so the ride reads as a handful of
 /// deliberate blocks. Deterministic in `(trackKey, seed)`.
 public struct RoutineGenerator {

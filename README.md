@@ -60,8 +60,10 @@ Every §B4 grammar rule is enforced by the generator and independently re-checke
 - **Section affinity** — moves only appear in sections they belong to (verse/chorus/drop/…).
 - **Resistance-floor precedence** — every out-of-saddle / upper-body / climb move is preceded by an
   "add resistance" cue.
-- **Density cap** — ≤ 1 upper-body block per 2 phrases (64 counts).
-- **Mandatory recovery** — never 3 consecutive peak phrases; a recovery phrase is forced after 2.
+- **Density cap** — a continuous run of upper-body work lasts at most 32 counts, and at least 16
+  counts of leg work separate one run from the next.
+- **Mandatory step-down** — never 3 consecutive peak phrases; the phrase after 2 peaks drops below
+  peak (Standing Run where the section allows it, Seated Flat otherwise).
 - **Lead-leg alternation** — a switch cue ~every 2 phrases.
 - **Determinism** — same `(track, seed)` → identical routine; different seed or track key → different.
 - **Skill gating & intensity dial** — no move above the rider's skill; the dial biases effort tier.

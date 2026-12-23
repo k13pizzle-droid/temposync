@@ -44,7 +44,7 @@ r.check("Rule 3 — resistance-floor precedence",
         Grammar.checkResistanceFloor(routine.events))
 r.check("Rule 4 — dwell minimum (≥ 8 counts)",
         Grammar.checkDwellMinimum(routine.events))
-r.check("Rule 5 — upper-body density cap (≤ 1 / 2 phrases)",
+r.check("Rule 5 — upper-body density cap (runs ≤ 32 counts, ≥ 16 counts of legs between)",
         Grammar.checkDensityCap(routine.events))
 r.check("Rule 6 — step-down after 2 peak phrases (never 3 consecutive)",
         Grammar.checkRecovery(routine))
