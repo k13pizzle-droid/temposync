@@ -33,7 +33,7 @@ To keep the core IP verifiable *today*, each package ships two ways to check it:
 
 | Command | Needs Xcode? | What it does |
 |---|---|---|
-| `swift run RoutineKitCheck` | no | Runs every §B4 grammar rule + a 2,160-run fuzz sweep, prints ✅/❌ |
+| `swift run RoutineKitCheck` | no | Runs every §B4 grammar rule, the golden snapshots, and a 48,600-run fuzz sweep, prints ✅/❌ |
 | `swift run BeatKitCheck`    | no | Generates the 100/128/174 BPM fixtures, round-trips WAV, scores vs the §B3 bar |
 | `swift test` (in either package) | **yes** | The full XCTest suite (mirrors the Check harnesses) |
 
@@ -66,8 +66,15 @@ Every §B4 grammar rule is enforced by the generator and independently re-checke
 - **Determinism** — same `(track, seed)` → identical routine; different seed or track key → different.
 - **Skill gating & intensity dial** — no move above the rider's skill; the dial biases effort tier.
 
-Verified: all rules pass, and a **2,160-generation fuzz sweep** (120 seeds × 3 skills × 3 dials ×
-2 confidences) produces **zero grammar violations**.
+Verified: all rules pass, and the fuzz sweep in `RoutineKitCheck` produces **zero grammar
+violations** over 48,600 generations:
+
+- 16,200 on the sample song: 30 seeds × 3 skills × all 5 dial steps × 2 confidences × every class
+  role and none × 96 and 128 BPM (either side of the 120 BPM Standing Climb gate).
+- 12,960 on songs of 1 to 12 phrases.
+- 19,440 on 60 random section lists that are on the 4-count grid but are not whole phrases.
+
+The XCTest suite runs the same three sweeps, the first over 12 seeds instead of 30.
 
 ## BeatKit — the audio-understanding spike (§B3, open question 1)
 
