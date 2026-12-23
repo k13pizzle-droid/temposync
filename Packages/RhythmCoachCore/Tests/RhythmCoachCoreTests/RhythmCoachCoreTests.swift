@@ -147,6 +147,46 @@ final class RhythmCoachCoreTests: XCTestCase {
         }
     }
 
+    func testStructurePriorStillGivesARideWhenTheDurationIsUnusable() {
+        // The app passes the player's duration straight in. Zero and negative used to return no
+        // sections (an empty routine: the rider saw "—" for the whole song) and +infinity trapped
+        // in the conversion to Int. All of them now mean "length unknown" and get the same layout
+        // as a six-minute song.
+        let prior = StructurePrior()
+        for genre in Genre.allCases {
+            let expected = prior.sections(bpm: 128, durationSeconds: StructurePrior.unknownDurationSeconds,
+                                          genre: genre)
+            XCTAssertEqual(expected.last?.endCount, 24 * 32, "six minutes at 128 BPM is 24 phrases")
+            for duration in [0, -1, -210, Double.nan, .infinity, -.infinity] {
+                let sections = prior.sections(bpm: 128, durationSeconds: duration, genre: genre)
+                XCTAssertEqual(sections, expected, "\(genre), duration \(duration)")
+            }
+            let req = RoutineRequest(trackKey: "unknown-\(genre.rawValue)", bpm: 128, sections: expected,
+                                     confidence: .prior, skillLevel: .two, intensity: .medium, seed: 1)
+            let routine = RoutineGenerator().generate(req)
+            XCTAssertFalse(routine.events.isEmpty, "\(genre): the fallback layout must produce a ride")
+            XCTAssertEqual(Grammar.validate(routine, request: req), [])
+        }
+    }
+
+    func testStructurePriorSurvivesAbsurdLengthsAndTempos() {
+        let prior = StructurePrior()
+        // A finite but absurd duration is capped rather than laid out phrase by phrase forever
+        // (or trapping once the phrase count no longer fits in Int).
+        for duration in [1e9, 1e30, Double.greatestFiniteMagnitude] {
+            let sections = prior.sections(bpm: 128, durationSeconds: duration)
+            XCTAssertEqual(sections.last?.endCount, 4096 * 32, "duration \(duration)")
+            XCTAssertEqual(sections.first?.type, .intro)
+            XCTAssertEqual(sections.last?.type, .outro)
+        }
+        // No usable tempo means no beat grid: no sections, and no trap (+infinity used to trap).
+        for bpm in [0, -128, Double.nan, .infinity, -.infinity] {
+            XCTAssertEqual(prior.sections(bpm: bpm, durationSeconds: 210), [], "bpm \(bpm)")
+        }
+        // Ordinary lengths are untouched: 210 s at 128 BPM is 14 phrases.
+        XCTAssertEqual(prior.sections(bpm: 128, durationSeconds: 210).last?.endCount, 14 * 32)
+    }
+
     // MARK: SectionCapture → generator integration (the learning loop end to end)
 
     func testCaptureProducesValidRoutine() {

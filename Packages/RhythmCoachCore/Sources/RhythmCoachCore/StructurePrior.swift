@@ -35,12 +35,29 @@ public struct StructurePrior: Sendable {
         }
     }
 
+    /// More phrases than any track has: over ten hours at 200 BPM. Keeps a nonsense duration from
+    /// building an endless layout.
+    private static let maxPhrases = 4096
+
+    /// The length assumed when the real one is unknown. Six minutes is what the app already uses
+    /// when it has to lay out a song it cannot measure (the mic-driven mode); long enough that the
+    /// plan outlasts most songs, so the rider is not left without a move near the end.
+    public static let unknownDurationSeconds = 360.0
+
     /// Build phrase-aligned sections covering the whole track.
+    ///
+    /// A duration that is zero, negative, or not a finite number means the length is unknown, and
+    /// is laid out as `unknownDurationSeconds` so the rider still gets a ride (an empty section
+    /// list makes an empty routine). A tempo that is not a positive finite number has no beat grid
+    /// to lay sections on and returns no sections; callers pass their default tempo instead.
     public func sections(bpm: Double, durationSeconds: Double, genre: Genre = .edmPop) -> [Section] {
-        guard bpm > 0, durationSeconds > 0 else { return [] }
+        guard bpm > 0, bpm.isFinite else { return [] }
+        let duration = durationSeconds > 0 && durationSeconds.isFinite
+            ? durationSeconds : Self.unknownDurationSeconds
         let phraseLen = Routine.phraseLength                     // 32 counts
-        let totalBeats = durationSeconds * bpm / 60.0
-        let totalPhrases = max(1, Int((totalBeats / Double(phraseLen)).rounded()))
+        let phrases = (duration * bpm / 60.0 / Double(phraseLen)).rounded()
+        // `min` before the conversion: the product can overflow to infinity, which Int cannot hold.
+        let totalPhrases = max(1, Int(min(phrases, Double(Self.maxPhrases))))
 
         let blocks = template(for: genre)
         // Each template entry is one phrase; if the track is longer, repeat the middle body; if
