@@ -406,6 +406,43 @@ final class RhythmCoachCoreTests: XCTestCase {
         XCTAssertEqual(plan.songs.last?.role, .cooldown)
     }
 
+    func testPlanReorderCountsARepeatedTrackOnce() {
+        let planner = ClassPlanner()
+        let ten = fixtureClassSongs()
+
+        // Five entries, three tracks. Sized for five, the arc filled both climbs and the warm-up
+        // and had nothing left for the cooldown.
+        let five = [ten[0], ten[0], ten[1], ten[1], ten[5]]
+        let short = planner.plan(songs: five, format: .thirty, reorder: true, style: .climbs)
+        XCTAssertEqual(short.songs.map { $0.role }, [.warmup, .climb, .cooldown])
+
+        // Ten tracks with two of them repeated, in every format and style: no track twice, and the
+        // roles are a whole arc for the number of songs (the long classes used to lose their
+        // recovery songs).
+        var repeats = ten
+        repeats.insert(ten[2], at: 5)
+        repeats.append(ten[0])
+        for format in ClassFormat.allCases {
+            for style in ClassStyle.allCases {
+                let plan = planner.plan(songs: repeats, format: format, reorder: true, style: style)
+                let keys = plan.songs.map { $0.song.trackKey }
+                XCTAssertEqual(Set(keys).count, keys.count, "\(format.minutes) min, \(style)")
+                XCTAssertEqual(plan.songs.map { $0.role },
+                               planner.arc(count: plan.songs.count, style: style),
+                               "\(format.minutes) min, \(style)")
+            }
+        }
+
+        // Keeping the playlist's order keeps a repeat where the playlist has it.
+        let kept = planner.plan(songs: repeats, format: .sixty, reorder: false)
+        XCTAssertEqual(kept.songs.map { $0.song.trackKey }, repeats.map { $0.trackKey })
+
+        // One track twice is one song, which is not a class to arrange.
+        let one = planner.plan(songs: [ten[0], ten[0]], format: .fifteen, reorder: true)
+        XCTAssertEqual(one.songs.map { $0.song.trackKey }, ["a"])
+        XCTAssertFalse(one.reordered)
+    }
+
     func testClassStylesReshapeArc() {
         let planner = ClassPlanner()
         let intervals = planner.arc(count: 10, style: .intervals)

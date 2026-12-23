@@ -123,7 +123,7 @@ Third pure-Swift package: `BeatClock` + `RoutinePlayer` + `LiveCoach` (turn a co
 title/artist → reference BPM, seeded from the fixture set — Mode H's real-tempo fix and Mode S's
 half/double killer), and SwiftData `TrackTempoRecord` / `SectionMapRecord` with a higher-quality-replace
 store. Platform I/O is behind protocols (`MicAudioSource` with hardware capture timestamps,
-`NowPlayingSource`) so all of it is macOS-unit-tested — **48 tests**, including two integration tests
+`NowPlayingSource`) so all of it is macOS-unit-tested — **49 tests**, including two integration tests
 proving `StructurePrior → generator` and `capture → generator` both yield grammar-valid routines, plus
 the `ModeSClockEstimator` (phase convergence + "tap the 1" reset).
 

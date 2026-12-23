@@ -113,8 +113,8 @@
       (`.github/workflows/ci.yml`) runs `swift test` × 3 packages + an unsigned simulator xcodebuild
       on every pull request.
 - [ ] Release configuration, version/build automation, feature flags (roll calibration out safely).
-- [ ] UI test smoke suite (launch → demo ride → class setup) on top of the 106 unit tests
-      (RoutineKit 41, BeatKit 17, RhythmCoachCore 48).
+- [ ] UI test smoke suite (launch → demo ride → class setup) on top of the 107 unit tests
+      (RoutineKit 41, BeatKit 17, RhythmCoachCore 49).
 - [ ] iPad layout (`TARGETED_DEVICE_FAMILY` is now `1,2`, so the app installs on iPad; no
       tablet-specific layout yet) — gym tablet mounts are a thing.
 
