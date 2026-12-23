@@ -113,16 +113,25 @@ public struct RoutineGenerator {
                     remaining = min(remaining, phraseLen - offset)
                     var tiled = 0
                     while tiled < remaining {
+                        // The layout was chosen for the section at the top of the phrase. With
+                        // whole-phrase sections that is the section for every block in it. When a
+                        // section boundary falls inside the phrase, a block that would START in a
+                        // section the move does not belong to eases back to the base ride instead
+                        // (Seated Flat is legal everywhere), so a sprint never runs on into an
+                        // intro or a pre-chorus.
+                        let tileSection = sectionCovering(sc + tiled, in: sections) ?? section
+                        let tileMove = move.sectionAffinity.contains(tileSection.type)
+                            ? move : MoveLibrary.seatedFlat
                         let ev = makeEvent(
-                            move: move, startCount: sc + tiled, counts: min(counts, remaining - tiled),
+                            move: tileMove, startCount: sc + tiled, counts: min(counts, remaining - tiled),
                             routineStart: start,
-                            isTransition: previousMoveName != move.name && tiled == 0,
+                            isTransition: previousMoveName != tileMove.name,
                             isLeadLegPhrase: isLeadLegPhrase && offset == 0 && tiled == 0,
                             confidence: request.confidence,
                             resistanceUp: &resistanceUp, lastUpperBodyEnd: &lastUpperBodyEnd
                         )
                         phraseEvents.append(ev)
-                        previousMoveName = move.name
+                        previousMoveName = tileMove.name
                         tiled += ev.counts
                     }
                     offset += remaining
@@ -142,20 +151,23 @@ public struct RoutineGenerator {
             phraseIndex += 1
         }
 
-        // Tail remainder (< one phrase): fill with a single easy block if it is at least 8 counts.
-        let remainder = end - cursor
-        if remainder >= 8 {
-            let len = (remainder / 4) * 4
-            if len >= 8 {
-                let move = MoveLibrary.seatedFlat
-                let ev = makeEvent(
-                    move: move, startCount: cursor, counts: len, routineStart: start,
-                    isTransition: previousMoveName != move.name, isLeadLegPhrase: false,
-                    confidence: request.confidence,
-                    resistanceUp: &resistanceUp, lastUpperBodyEnd: &lastUpperBodyEnd
-                )
-                events.append(ev)
-            }
+        // Tail (what is left after the last whole phrase): easy riding, tiled in the block lengths
+        // the base ride allows, 16s first and then an 8. A single block of the whole remainder
+        // would be 12, 20, 24 or 28 counts, none of which is a legal block length. A last 4 counts
+        // (shorter than the dwell minimum) gets no block of its own.
+        var remainder = end - cursor
+        while remainder >= Grammar.dwellMinimum {
+            let move = MoveLibrary.seatedFlat
+            let ev = makeEvent(
+                move: move, startCount: cursor, counts: remainder >= 16 ? 16 : 8, routineStart: start,
+                isTransition: previousMoveName != move.name, isLeadLegPhrase: false,
+                confidence: request.confidence,
+                resistanceUp: &resistanceUp, lastUpperBodyEnd: &lastUpperBodyEnd
+            )
+            events.append(ev)
+            previousMoveName = move.name
+            cursor += ev.counts
+            remainder -= ev.counts
         }
 
         return Routine(trackKey: request.trackKey, seed: request.seed,

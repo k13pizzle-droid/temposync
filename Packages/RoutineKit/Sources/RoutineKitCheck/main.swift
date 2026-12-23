@@ -166,8 +166,60 @@ for seed in UInt64(0)..<120 {
 print("     ran \(fuzzRuns) generations")
 r.check("grammar holds across full fuzz sweep", fuzzViolations)
 
+// Sections on the 4-count grid that are not whole phrases. Nothing in the app produces these
+// today, but `Section` accepts them: the tail after the last whole phrase must be tiled in legal
+// block lengths, and a move must not start a block in a section it has no affinity for.
+print("\nSections that are not whole phrases:")
+var tailProblems: [String] = []
+for tail in stride(from: 4, through: 28, by: 4) {
+    let req = RoutineRequest(trackKey: "tail-\(tail)", bpm: 128,
+                             sections: [Section(type: .verse, startCount: 0, counts: 128 + tail)],
+                             confidence: .learned, skillLevel: .three, intensity: .hard, seed: 1)
+    tailProblems += Grammar.validate(gen.generate(req), request: req).map { "tail \(tail): \($0)" }
+}
+r.check("a tail of 4 to 28 counts is tiled in legal block lengths", tailProblems)
+
+let offPhraseRoles: [SongRole?] = [nil] + SongRole.allCases
+var offPhraseRNG = SplitMix64(seed: 20_261_223)
+var offPhraseViolations: [String] = []
+var offPhraseRuns = 0
+for layoutIndex in 0..<60 {
+    let lengths = [8, 12, 16, 20, 24, 32, 40, 48, 64, 96, 100, 128]
+    var sections: [Section] = []
+    var count = 0
+    for _ in 0..<(1 + Int(offPhraseRNG.next() % 10)) {
+        let length = lengths[Int(offPhraseRNG.next() % UInt64(lengths.count))]
+        let type = SectionType.allCases[Int(offPhraseRNG.next() % UInt64(SectionType.allCases.count))]
+        sections.append(Section(type: type, startCount: count, counts: length))
+        count += length
+    }
+    for seed in UInt64(0)..<2 {
+        for skill in SkillTier.allCases {
+            for dial in [IntensityDial.superEasy, .medium, .superHard] {
+                for role in offPhraseRoles {
+                    for bpm in [96.0, 128.0] {
+                        let req = RoutineRequest(
+                            trackKey: "fuzz-\(layoutIndex)", bpm: bpm, sections: sections,
+                            confidence: seed == 0 ? .learned : .prior, skillLevel: skill,
+                            intensity: dial, seed: seed, classRole: role)
+                        if let problem = Grammar.validate(gen.generate(req), request: req).first {
+                            offPhraseViolations.append(
+                                "layout \(layoutIndex) seed \(seed) skill \(skill.rawValue) dial \(dial.value) "
+                                + "role \(role?.rawValue ?? "none") bpm \(Int(bpm)): \(problem)")
+                        }
+                        offPhraseRuns += 1
+                    }
+                }
+            }
+        }
+    }
+}
+print("     ran \(offPhraseRuns) generations over 60 random layouts")
+r.check("grammar holds when section boundaries fall inside phrases", offPhraseViolations)
+
 // Resistance eases off (round-9 regression): the down-cue must actually fire — it used to key on
 // the .recovery tier, which no library move carries anymore, leaving resistance stuck high forever.
+print("\nResistance cues:")
 var resistanceProblems: [String] = []
 var downCues = 0
 for seed in UInt64(1)...30 {

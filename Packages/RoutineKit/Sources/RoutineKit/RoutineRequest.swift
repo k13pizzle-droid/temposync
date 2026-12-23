@@ -1,7 +1,14 @@
 import Foundation
 
 /// A labeled span of the song, in *counts* (beats) from the start of the routine.
-/// `startCount` and `counts` are expected to be multiples of 4 (ideally 32, a full phrase).
+///
+/// `startCount` and `counts` must be multiples of 4, and the generator is built for whole phrases
+/// (multiples of 32), which is what `StructurePrior` and `SectionCapture` both produce. It plans one
+/// 32-count phrase at a time, from the section at the top of that phrase. Sections that are not
+/// whole phrases still get a routine that passes every `Grammar` check, but less of the plan
+/// survives: a section boundary inside a phrase only takes effect where a new block starts (a block
+/// that would start in a section its move does not belong to becomes Seated Flat), and whatever is
+/// left after the last whole phrase is plain easy riding.
 public struct Section: Sendable, Hashable, Codable {
     public let type: SectionType
     /// Absolute count (beat index) where the section begins.
