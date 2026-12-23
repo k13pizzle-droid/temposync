@@ -14,21 +14,35 @@ public struct DeezerBPMService: BPMLookupService {
         // 1. Search, artist+track scoped (Deezer ranks by popularity — first good hit wins).
         var search = URLComponents(string: "https://api.deezer.com/search")!
         search.queryItems = [URLQueryItem(name: "q", value: "artist:\"\(artist)\" track:\"\(title)\"")]
-        guard let searchURL = search.url else { return nil }
-        let (searchData, _) = try await session.data(from: searchURL)
-        guard let trackID = Self.parseFirstMatchingTrackID(from: searchData, title: title, artist: artist)
+        guard let searchURL = search.url else { throw URLError(.badURL) }
+        let (searchData, searchResponse) = try await session.data(from: searchURL)
+        try BPMLookupResponse.requireSuccess(searchResponse)
+        guard let trackID = try Self.trackID(inSearchResponse: searchData, title: title, artist: artist)
         else { return nil }
 
         // 2. Track detail carries the tempo.
-        guard let trackURL = URL(string: "https://api.deezer.com/track/\(trackID)") else { return nil }
-        let (trackData, _) = try await session.data(from: trackURL)
-        return Self.parseBPM(fromTrackDetail: trackData)
+        guard let trackURL = URL(string: "https://api.deezer.com/track/\(trackID)") else {
+            throw URLError(.badURL)
+        }
+        let (trackData, trackResponse) = try await session.data(from: trackURL)
+        try BPMLookupResponse.requireSuccess(trackResponse)
+        return try Self.bpm(inTrackDetail: trackData)
     }
 
     /// First search hit whose artist overlaps the query (guards against title-only collisions).
+    /// Also nil for a body that is an error or cannot be read; `lookupBPM` uses the throwing form
+    /// below to tell those apart.
     public static func parseFirstMatchingTrackID(from data: Data, title: String, artist: String) -> Int? {
-        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let results = root["data"] as? [[String: Any]] else { return nil }
+        try? trackID(inSearchResponse: data, title: title, artist: artist)
+    }
+
+    /// The same parse, but only "no matching track in the results" comes back as nil. Deezer's
+    /// error envelope (which it sends with HTTP 200) and a body that cannot be read both throw.
+    static func trackID(inSearchResponse data: Data, title: String, artist: String) throws -> Int? {
+        let root = try BPMLookupResponse.jsonObject(from: data)
+        guard let results = root["data"] as? [[String: Any]] else {
+            throw BPMLookupError.unreadableResponse
+        }
         let queryArtistWords = Set(TrackTempoResolver.normalize(artist).split(separator: " "))
         for entry in results {
             guard let id = entry["id"] as? Int else { continue }
@@ -42,7 +56,13 @@ public struct DeezerBPMService: BPMLookupService {
     }
 
     public static func parseBPM(fromTrackDetail data: Data) -> Double? {
-        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        try? bpm(inTrackDetail: data)
+    }
+
+    /// The tempo in a track-detail body. Nil when Deezer has the track but has not analyzed it
+    /// (`bpm` of 0); throws for the error envelope and for a body that cannot be read.
+    static func bpm(inTrackDetail data: Data) throws -> Double? {
+        let root = try BPMLookupResponse.jsonObject(from: data)
         let bpm = (root["bpm"] as? Double) ?? (root["bpm"] as? NSNumber)?.doubleValue ?? 0
         return bpm > 0 ? bpm : nil     // 0 = "not analyzed" → miss, let the next rung try
     }
