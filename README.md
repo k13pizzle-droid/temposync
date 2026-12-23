@@ -92,8 +92,8 @@ Scored against the spec's success bar on synthetic click tracks:
 | Metric | Spec bar | Result |
 |---|---|---|
 | Tempo accuracy (within half/double) | ≥ 90% | **100%** (canonical 3 + 15-tempo sweep) |
-| Beat-phase error | ≤ 50 ms | **100% pass** (14.8–41.0 ms on canonical 3) |
-| Section boundary (energy jump) | — | located within 0.03–0.48 s |
+| Beat-phase error | ≤ 50 ms | **100% pass** (14.8–40.9 ms on canonical 3) |
+| Section boundary (energy jump) | — | located within 0.04–0.48 s |
 | Half/double via `knownBPM` (GetSongBPM prior) | — | snaps to correct octave |
 
 **Open-question 1 is answered: hand-rolled Accelerate DSP clears the bar — no need to compile aubio.**
