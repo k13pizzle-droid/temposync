@@ -121,7 +121,7 @@ struct SettingsView: View {
             } header: {
                 Text("About")
             } footer: {
-                Text("All processing runs on-device. Raw audio is never recorded or uploaded.")
+                Text("All audio processing runs on-device. Raw audio is never recorded or uploaded. To look up a song's tempo, its title and artist may be sent to Deezer and GetSongBPM.")
             }
         }
         .navigationTitle("Settings")

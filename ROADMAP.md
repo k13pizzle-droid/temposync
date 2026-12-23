@@ -93,7 +93,9 @@
 - [ ] Launch screen, App Store screenshots, preview video of a live ride.
 - [ ] Onboarding flow: what it does, permissions education (mic/media), bike-setup tips, safety
       disclaimer ("consult a physician…" — standard fitness-app legal).
-- [ ] Privacy policy + terms. Our story is strong (all DSP on-device, nothing uploaded) — say it loudly.
+- [ ] Privacy policy + terms. Our story is strong (all DSP on-device, no audio uploaded) — say it loudly.
+      The one thing that does leave the phone is a song's title and artist, sent to Deezer and
+      GetSongBPM to look up its tempo; the policy has to say so.
 - [ ] App Review prep: media-library usage justification, attribution links (GetSongBPM requirement).
 
 **Quality & trust**
