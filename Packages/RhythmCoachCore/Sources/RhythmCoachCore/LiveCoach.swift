@@ -18,8 +18,13 @@ public struct LiveFrame: Sendable, Equatable {
     /// Suggested pedal cadence = BPM × revolutions-per-beat. Base riding turns one revolution per
     /// 2 beats (~64 RPM @128); sprints ride the beat (~128); heavy grinds cut the beat in half
     /// (~32). Showing a flat BPM/2 used to tell a sprinting rider to hold a climb cadence while the
-    /// on-screen legs spun twice that.
-    public var suggestedRPM: Int { Int((bpm * currentCadence.revsPerBeat).rounded()) }
+    /// on-screen legs spun twice that. A tempo that is not a finite number reads as 0 instead of
+    /// trapping in the conversion to `Int`.
+    public var suggestedRPM: Int {
+        let rpm = bpm * currentCadence.revsPerBeat
+        guard rpm.isFinite, rpm.magnitude < 1e9 else { return 0 }
+        return Int(rpm.rounded())
+    }
 
     /// True for moves pedalled on every beat rather than every other beat.
     public var ridesEveryBeat: Bool { currentCadence == .sprint }

@@ -21,15 +21,23 @@ final class NowPlayingSourceMP: NowPlayingSource, PlaybackControls, @unchecked S
 
     var nowPlaying: NowPlayingInfo? {
         guard let item = player.nowPlayingItem else { return nil }
+        // A duration that is not a finite positive number reads as 0, which the rest of the app
+        // already treats as "unknown" (the scrubber's range is built from it).
+        let duration = item.playbackDuration
         return NowPlayingInfo(
             trackKey: "mp:\(item.persistentID)",
             title: item.title ?? "Unknown",
             artist: item.artist ?? "Unknown",
-            durationSeconds: item.playbackDuration
+            durationSeconds: duration.isFinite && duration > 0 ? duration : 0
         )
     }
 
-    func currentTime() -> Double { player.currentPlaybackTime }
+    /// The player can report NaN here when no item is prepared (around a track change). Nothing
+    /// downstream can use that, so it reads as the top of the track.
+    func currentTime() -> Double {
+        let time = player.currentPlaybackTime
+        return time.isFinite ? max(0, time) : 0
+    }
 
     func isPlaying() -> Bool { player.playbackState == .playing }
 

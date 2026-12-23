@@ -26,6 +26,48 @@ final class RhythmCoachCoreTests: XCTestCase {
         XCTAssertEqual(clock.position(at: 2.0).beatIndex, 2)
     }
 
+    func testBeatClockSurvivesTimesThatAreNotNumbers() {
+        // MPMusicPlayerController can report NaN for the playback time around a track change, and
+        // Int(Double.nan) is a runtime trap. Every one of these used to crash the ride.
+        let origin = BeatPosition(beatIndex: 0, phase: 0, countInPhrase: 0, phraseIndex: 0)
+        let clock = BeatClock(bpm: 128, beatOffset: 0)
+        for time in [Double.nan, .infinity, -.infinity, 1e300, -1e300, .greatestFiniteMagnitude] {
+            XCTAssertEqual(clock.position(at: time), origin, "time \(time)")
+        }
+        // A tempo or offset that is not a finite number has no grid to be on either.
+        for bpm in [Double.nan, .infinity, -.infinity, 0, -128, 1e300] {
+            XCTAssertEqual(BeatClock(bpm: bpm).position(at: 10), origin, "bpm \(bpm)")
+        }
+        for offset in [Double.nan, .infinity, -.infinity, -1e300] {
+            XCTAssertEqual(BeatClock(bpm: 128, beatOffset: offset).position(at: 10), origin, "offset \(offset)")
+        }
+        // The largest sane inputs still count normally: ten hours in at 200 BPM is beat 120,000.
+        let late = BeatClock(bpm: 200).position(at: 36_000)
+        XCTAssertEqual(late.beatIndex, 120_000)
+        XCTAssertEqual(late.phraseIndex, 3_750)
+        XCTAssertEqual(late.countInPhrase, 0)
+    }
+
+    func testLiveCoachSurvivesATimeThatIsNotANumber() {
+        // The same NaN reaches LiveCoach.frame(at:) from the app's display-refresh loop. It has to
+        // come back as the frame for the top of the song, not crash.
+        let (routine, req) = standardRoutine()
+        let coach = LiveCoach(routine: routine, clock: BeatClock(bpm: req.bpm, beatOffset: 0),
+                              sections: req.sections, confidence: .learned)
+        for time in [Double.nan, .infinity, -.infinity] {
+            XCTAssertEqual(coach.frame(at: time), coach.frame(at: 0), "time \(time)")
+        }
+        // A clock built on a tempo that is not a finite number: no position, and an RPM readout
+        // of 0 rather than a trap in the conversion to Int.
+        for bpm in [Double.nan, .infinity] {
+            let broken = LiveCoach(routine: routine, clock: BeatClock(bpm: bpm, beatOffset: 0),
+                                   sections: req.sections, confidence: .learned)
+            let frame = broken.frame(at: 12)
+            XCTAssertEqual(frame.count, 0, "bpm \(bpm)")
+            XCTAssertEqual(frame.suggestedRPM, 0, "bpm \(bpm)")
+        }
+    }
+
     // MARK: RoutinePlayer
 
     private func standardRoutine() -> (Routine, RoutineRequest) {
