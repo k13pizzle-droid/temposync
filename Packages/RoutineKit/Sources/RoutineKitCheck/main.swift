@@ -68,6 +68,54 @@ let diffTrack = RoutineRequest(trackKey: "sample:other-track", bpm: request.bpm,
                                seed: request.seed)
 r.expect("same seed, different track key → different routine", gen.generate(diffTrack) != a)
 
+// Golden snapshots: the two calls above run in one process, so they cannot see a change that
+// reshuffles every song the same way (a new RNG formula, toolchain or platform). These compare
+// against values recorded on 2026-12-23; `GoldenRoutineTests` holds the same values and more.
+// Only re-record when changing every rider's saved classes is the intent.
+print("\nGolden snapshots — same song, same class across versions and platforms:")
+r.expect("sample anthem (seed 42) matches its recorded fingerprint",
+         routine.fingerprint == 0x63d9_f8a6_2c3b_4a14,
+         "(got 0x\(String(routine.fingerprint, radix: 16)))")
+
+/// A 9-phrase song in the shape `StructurePrior` gives a short track.
+let shortSong: [Section] = {
+    let shape: [(SectionType, Int)] = [(.intro, 1), (.verse, 2), (.chorus, 1), (.verse, 2), (.chorus, 2), (.outro, 1)]
+    var sections: [Section] = []
+    var count = 0
+    for (type, phrases) in shape {
+        sections.append(Section(type: type, startCount: count, counts: phrases * 32))
+        count += phrases * 32
+    }
+    return sections
+}()
+let allRoles: [SongRole?] = [nil] + SongRole.allCases
+let allDials: [IntensityDial] = [.superEasy, .easy, .medium, .hard, .superHard]
+
+var sweepDigest: UInt64 = 0xcbf2_9ce4_8422_2325
+var sweepRuns = 0
+for (layoutName, sections) in [("anthem", request.sections), ("short", shortSong)] {
+    for seed in UInt64(0)..<10 {
+        for role in allRoles {
+            for dial in allDials {
+                for skill in SkillTier.allCases {
+                    for bpm in [96.0, 128.0] {
+                        let req = RoutineRequest(
+                            trackKey: "sweep:\(layoutName):\(role?.rawValue ?? "none"):\(Int(bpm))",
+                            bpm: bpm, sections: sections,
+                            confidence: seed % 2 == 0 ? .learned : .prior,
+                            skillLevel: skill, intensity: dial, seed: seed, classRole: role)
+                        sweepDigest = (sweepDigest ^ gen.generate(req).fingerprint) &* 0x0000_0100_0000_01B3
+                        sweepRuns += 1
+                    }
+                }
+            }
+        }
+    }
+}
+r.expect("digest over \(sweepRuns) routines (every role, dial, skill, 96 and 128 BPM) matches",
+         sweepDigest == 0x221b_9b4f_5fae_e49a,
+         "(got 0x\(String(sweepDigest, radix: 16)))")
+
 print("\n§B4 rule 9 — intensity dial biases effort:")
 func avgIntensity(_ routine: Routine) -> Double {
     let total = routine.events.reduce(0) { $0 + $1.counts }
