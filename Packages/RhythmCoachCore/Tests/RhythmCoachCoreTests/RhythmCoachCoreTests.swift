@@ -89,10 +89,17 @@ final class RhythmCoachCoreTests: XCTestCase {
         let (routine, _) = standardRoutine()
         let player = RoutinePlayer(routine: routine)
         // Find a move that needs resistance and confirm the player reports resistance up during it.
-        if let resEvent = routine.events.first(where: { $0.move.needsResistance }) {
-            let s = player.state(atCount: resEvent.startCount)
-            XCTAssertTrue(s.resistanceUp)
+        // (An `if let` here passed without checking anything when no such move was generated.)
+        guard let resEvent = routine.events.first(where: { $0.move.needsResistance }) else {
+            return XCTFail("sample song generated no move that needs resistance")
         }
+        XCTAssertTrue(player.state(atCount: resEvent.startCount).resistanceUp)
+        // And it is not simply always up: before the first resistance cue the dial is down.
+        let firstUp = routine.events.flatMap(\.cues).filter { $0.type == .resistanceUp }.map(\.atCount).min()
+        guard let firstUp, firstUp > routine.startCount else {
+            return XCTFail("sample song has no resistance-up cue after its first count")
+        }
+        XCTAssertFalse(player.state(atCount: firstUp - 1).resistanceUp)
     }
 
     // MARK: LiveCoach — cue confidence
@@ -124,6 +131,30 @@ final class RhythmCoachCoreTests: XCTestCase {
             XCTAssertNil(coach.frame(at: t).countdownText, "prior map must not show hard countdowns")
             t += period
         }
+    }
+
+    func testLiveCoachHidesCountdownsItIsHandedWhenTheMapIsAPrior() {
+        // The test above cannot fail through LiveCoach's own gate: the generator emits no countdown
+        // cues for a prior map, so there is nothing to hide. Here the routine is built as learned,
+        // so it carries countdowns, and the coach is told the map is only a prior. Every count
+        // where the player has a live countdown must still show no countdown text.
+        let req = SampleSongs.edmAnthem(confidence: .learned)
+        let routine = RoutineGenerator().generate(req)
+        let player = RoutinePlayer(routine: routine)
+        let prior = LiveCoach(routine: routine, clock: BeatClock(bpm: req.bpm, beatOffset: 0),
+                              sections: req.sections, confidence: .prior)
+        let learned = LiveCoach(routine: routine, clock: BeatClock(bpm: req.bpm, beatOffset: 0),
+                                sections: req.sections, confidence: .learned)
+        let period = 60.0 / req.bpm
+        var liveCountdowns = 0
+        for count in routine.startCount..<routine.endCount {
+            guard player.state(atCount: count).activeCountdown != nil else { continue }
+            liveCountdowns += 1
+            let time = (Double(count) + 0.5) * period
+            XCTAssertNil(prior.frame(at: time).countdownText, "prior coach showed a countdown at count \(count)")
+            XCTAssertNotNil(learned.frame(at: time).countdownText, "learned coach hid a countdown at count \(count)")
+        }
+        XCTAssertGreaterThan(liveCountdowns, 0, "the learned routine must carry countdowns for this to mean anything")
     }
 
     // MARK: StructurePrior → generator integration
@@ -354,9 +385,11 @@ final class RhythmCoachCoreTests: XCTestCase {
         // The 94-BPM song should win warm-up; the 88-BPM song cooldown; a slow song takes the climb.
         XCTAssertEqual(plan.songs.first?.song.trackKey, "a")
         XCTAssertEqual(plan.songs.last?.song.trackKey, "f")
-        if let climb = plan.songs.first(where: { $0.role == .climb }) {
-            XCTAssertLessThan(climb.song.bpm ?? 999, 115, "climb should get a slow song")
+        // (An `if let` here passed without checking anything when the plan had no climb.)
+        guard let climb = plan.songs.first(where: { $0.role == .climb }) else {
+            return XCTFail("a 30-minute plan from ten songs should include a climb")
         }
+        XCTAssertLessThan(climb.song.bpm ?? 999, 115, "climb should get a slow song")
         // No duplicates.
         XCTAssertEqual(Set(plan.songs.map { $0.song.trackKey }).count, plan.songs.count)
         // Duration roughly fits the format (±30%).
