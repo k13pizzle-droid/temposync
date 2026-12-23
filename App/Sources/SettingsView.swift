@@ -12,6 +12,24 @@ struct SettingsView: View {
     @AppStorage(WatchCueSender.enabledDefaultsKey) private var watchCues = true
     @AppStorage(VoiceCoach.defaultsKey) private var voiceCues = false
 
+    /// Which tempo services this build really uses. "Built-in key active" used to show whenever
+    /// the override field was empty, including on a build whose built-in key is empty (a fresh
+    /// clone), where GetSongBPM is not asked at all. The override is trimmed the same way
+    /// AppServices.makeBPMWaterfall trims it.
+    private var tempoKeyFootnote: String {
+        let hasOverride = !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        switch (hasOverride, AppServices.hasBuiltInGetSongBPMKey) {
+        case (true, true):
+            return "Using your override key instead of the built-in one."
+        case (true, false):
+            return "Using your GetSongBPM key. BPM resolves via Deezer, then GetSongBPM; each song is looked up once, then cached."
+        case (false, true):
+            return "Built-in key active, nothing to paste. BPM resolves via Deezer, then GetSongBPM; each song is looked up once, then cached."
+        case (false, false):
+            return "No GetSongBPM key in this build. BPM resolves via Deezer only; each song is looked up once, then cached. Paste a key above to add GetSongBPM."
+        }
+    }
+
     var body: some View {
         List {
             Section {
@@ -83,9 +101,7 @@ struct SettingsView: View {
                 Text("Tempo data")
             } footer: {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(apiKey.isEmpty
-                         ? "Built-in key active, nothing to paste. BPM resolves via Deezer, then GetSongBPM; each song is looked up once, then cached."
-                         : "Using your override key instead of the built-in one.")
+                    Text(tempoKeyFootnote)
                     Link("Tempo data by GetSongBPM", destination: URL(string: "https://getsongbpm.com")!)
                 }
             }

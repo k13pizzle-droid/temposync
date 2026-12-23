@@ -114,6 +114,10 @@ enum AppServices {
     /// Waterfall: SwiftData cache → seeded fixture table → Deezer (no key, popularity-ranked
     /// search) → GetSongBPM (different coverage). GetSongBPM key precedence: Settings override →
     /// the app's built-in key (Secrets.swift, gitignored).
+    /// False on a fresh clone: generate.sh writes Secrets.swift with an empty key, and the app then
+    /// has no GetSongBPM rung unless a key is pasted in Settings.
+    static var hasBuiltInGetSongBPMKey: Bool { !Secrets.defaultGetSongBPMKey.isEmpty }
+
     static func makeBPMWaterfall() -> BPMWaterfall {
         let override = UserDefaults.standard.string(forKey: apiKeyDefaultsKey)?
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
