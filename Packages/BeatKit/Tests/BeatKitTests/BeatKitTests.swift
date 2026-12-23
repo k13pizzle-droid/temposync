@@ -18,6 +18,121 @@ final class BeatKitTests: XCTestCase {
         try? FileManager.default.removeItem(at: url)
     }
 
+    // MARK: WAV files with a bad header
+
+    /// Hand-built WAV bytes. `fmtBodySize` is what the fmt chunk says its size is; `fmtBodyBytes`
+    /// is how many of those bytes are really written (fewer means the file was cut short).
+    private func wavBytes(includeFmt: Bool = true, channels: UInt16 = 1, sampleRate: UInt32 = 44100,
+                          bits: UInt16 = 16, fmtBodySize: UInt32 = 16, fmtBodyBytes: Int = 16,
+                          samples: [Int16]? = [0, 1000, -1000, 2000]) -> Data {
+        var data = Data()
+        func append<T: FixedWidthInteger>(_ value: T) {
+            var v = value.littleEndian
+            withUnsafeBytes(of: &v) { data.append(contentsOf: $0) }
+        }
+        data.append(contentsOf: "RIFF".utf8)
+        append(UInt32(0))                       // overall size: the reader does not use it
+        data.append(contentsOf: "WAVE".utf8)
+        if includeFmt {
+            var body = Data()
+            func appendBody<T: FixedWidthInteger>(_ value: T) {
+                var v = value.littleEndian
+                withUnsafeBytes(of: &v) { body.append(contentsOf: $0) }
+            }
+            appendBody(UInt16(1))               // PCM
+            appendBody(channels)
+            appendBody(sampleRate)
+            appendBody(sampleRate * UInt32(max(channels, 1)) * 2)
+            appendBody(UInt16(max(channels, 1) * 2))
+            appendBody(bits)
+            data.append(contentsOf: "fmt ".utf8)
+            append(fmtBodySize)
+            data.append(body.prefix(fmtBodyBytes))
+        }
+        if let samples {
+            data.append(contentsOf: "data".utf8)
+            append(UInt32(samples.count * 2))
+            for sample in samples { append(sample) }
+        }
+        return data
+    }
+
+    private func readWAV(_ bytes: Data) throws -> AudioBuffer {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("beatkit-\(UUID().uuidString).wav")
+        try bytes.write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        return try WAVFile.read(url)
+    }
+
+    private func assertMissingFmt(_ bytes: Data, _ message: String, line: UInt = #line) {
+        XCTAssertThrowsError(try readWAV(bytes), message, line: line) { error in
+            guard case WAVFile.WAVError.missingFmt = error else {
+                return XCTFail("\(message): expected missingFmt, got \(error)", line: line)
+            }
+        }
+    }
+
+    private func assertUnsupported(_ bytes: Data, _ message: String, line: UInt = #line) {
+        XCTAssertThrowsError(try readWAV(bytes), message, line: line) { error in
+            guard case WAVFile.WAVError.unsupported = error else {
+                return XCTFail("\(message): expected unsupported, got \(error)", line: line)
+            }
+        }
+    }
+
+    func testHandBuiltWAVReads() throws {
+        // The builder itself has to make a file the reader accepts, or the tests below prove nothing.
+        let mono = try readWAV(wavBytes())
+        XCTAssertEqual(mono.sampleRate, 44100)
+        XCTAssertEqual(mono.samples.count, 4)
+        XCTAssertEqual(mono.samples[1], 1000.0 / 32768.0, accuracy: 1e-6)
+
+        // Stereo is averaged down to mono.
+        let stereo = try readWAV(wavBytes(channels: 2, samples: [1000, 3000, -2000, -4000]))
+        XCTAssertEqual(stereo.samples.count, 2)
+        XCTAssertEqual(stereo.samples[0], 2000.0 / 32768.0, accuracy: 1e-6)
+        XCTAssertEqual(stereo.samples[1], -3000.0 / 32768.0, accuracy: 1e-6)
+    }
+
+    func testWAVCutShortInsideFmtChunkThrows() {
+        // The file ends a few bytes into the fmt chunk body. Reading the fields used to run off
+        // the end of the data and trap.
+        for written in [0, 1, 4, 8, 15] {
+            assertMissingFmt(wavBytes(fmtBodyBytes: written, samples: nil), "\(written) bytes of fmt body")
+        }
+    }
+
+    func testWAVWithUndersizedFmtChunkThrows() {
+        // The chunk says it is 8 bytes long, so the bits-per-sample field would be read from
+        // whatever comes after it.
+        assertMissingFmt(wavBytes(fmtBodySize: 8, fmtBodyBytes: 8), "fmt chunk of 8 bytes")
+    }
+
+    func testWAVWithoutFmtChunkThrows() {
+        // No fmt chunk at all used to decode as mono 44.1 kHz from the defaults.
+        assertMissingFmt(wavBytes(includeFmt: false), "no fmt chunk")
+    }
+
+    func testWAVWithZeroChannelsThrows() {
+        // Used to divide by zero.
+        assertUnsupported(wavBytes(channels: 0), "0 channels")
+        assertUnsupported(wavBytes(channels: 9), "9 channels")
+    }
+
+    func testWAVWithZeroSampleRateThrows() {
+        // Used to return a buffer with a sample rate of 0, which the analysis cannot use.
+        assertUnsupported(wavBytes(sampleRate: 0), "sample rate 0")
+    }
+
+    func testWAVWithoutDataChunkThrows() {
+        XCTAssertThrowsError(try readWAV(wavBytes(samples: nil))) { error in
+            guard case WAVFile.WAVError.missingData = error else {
+                return XCTFail("expected missingData, got \(error)")
+            }
+        }
+    }
+
     // MARK: Canonical fixtures (§B3 success bar)
 
     func testCanonicalFixturesTempoAndPhase() {
