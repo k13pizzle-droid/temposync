@@ -35,7 +35,7 @@
     function plan() {
       const o = opt(); song = Song.build($('title').value, o); world.build(song); makeNotes(); drawProfile();
       store.set('setup', { title: $('title').value, role: o.role, dial: o.dial }); view.cut = true; menuC = song.sections.find(s => ['chorus', 'drop'].includes(s.type)).start - 20; lastMove = '';
-      const best = store.get('best', {})[song.id], len = Math.round(song.total * song.spb), kind = { run: 'running song', jumps: 'jumps song', climb: 'climb song', sprint: 'sprint song', arms: 'arms song' }[song.role] ?? 'open ride';
+      const best = store.get('best', {})[song.id], len = Math.round(song.total * song.spb), kind = { run: 'running song', jumps: 'jumps song', climb: 'climb song', sprint: 'sprint song', arms: 'arms song' }[song.role] ?? 'no set style';
       $('facts').textContent = `${song.bpm} bpm, ${song.key}, ${Math.floor(len / 60)}:${String(len % 60).padStart(2, '0')}, ${kind}` + (best ? `. Your best: ${best}%` : '');
       const names = [...new Set(song.routine.events.map(e => e.move.name))].filter(n => n !== 'Seated Flat');
       $('moves').textContent = names.length ? names.join(', ') : 'Easy seated riding all the way';
@@ -72,7 +72,7 @@
     function go(self) {
       auto = self; player ??= new Song.Player(); player.ctx.resume();
       for (const n of notes) n.got = null; first = 0; streak = best = 0; flow = .6; errs = []; taps = []; lastMove = ''; for (const p of pals) p.in = 0;
-      $('streak').textContent = '0'; $('sl').textContent = auto ? 'autopilot' : 'in a row'; $('cue').textContent = ''; $('feet').style.opacity = auto ? 0 : 1;
+      $('streak').textContent = '0'; $('sl').textContent = auto ? 'autopilot' : 'in a row'; $('cue').textContent = cue = ''; tip = false; $('feet').style.opacity = auto ? 0 : 1;
       state = 'ride'; ride(true); view.cut = true; player.play(song, -4); player.est = null; drawMini(); document.activeElement?.blur();
       try { navigator.wakeLock?.request('screen').catch(() => { }); } catch { }
     }
@@ -81,13 +81,13 @@
     function menu() { player?.stop(); state = 'menu'; auto = true; show('setup'); ride(false); plan(); }
     function finish() {
       state = 'done'; endC = c; const real = notes.filter(n => n.got), hit = real.filter(n => n.got !== 'miss').length, pct = Math.round(100 * hit / Math.max(1, real.length)), fine = real.filter(n => n.got === 'perfect').length;
-      $('rt').textContent = auto ? `“${song.name}”, start to sunrise` : pct >= 95 ? `You owned “${song.name}”` : pct >= 80 ? `Strong ride on “${song.name}”` : pct >= 50 ? `You finished “${song.name}”` : `“${song.name}” got away from you`;
+      $('rt').textContent = auto ? `“${song.name}”, start to sunrise` : pct >= 50 && errs.length < 8 ? `You finished “${song.name}”` : pct >= 95 ? `You owned “${song.name}”` : pct >= 80 ? `Strong ride on “${song.name}”` : pct >= 50 ? `You finished “${song.name}”` : `“${song.name}” got away from you`;
       const med = a => { const s = [...a].sort((x, y) => x - y); return s.length ? s[s.length >> 1] : 0; }, mid = med(errs), spread = Math.round(1000 * med(errs.map(e => Math.abs(e - mid))));
       $('figs').hidden = $('hw').hidden = $('bym').hidden = auto;
       if (auto) $('rs').textContent = 'That was the autopilot. The road, the band and the class will be exactly the same when you take the pedals.';
       else {
         const all = store.get('best', {}), was = all[song.id] ?? 0; if (pct > was) { all[song.id] = pct; store.set('best', all); }
-        $('rs').textContent = errs.length < 8 ? 'Tap each block as it reaches the bike. The band opens up as you find the beat.' : `Half your taps landed within ${spread} thousandths of a second of your own groove.` + (was && pct > was ? ` That beats your old best of ${was}%.` : '');
+        $('rs').textContent = errs.length < 8 ? 'Tap each block as it reaches the bike. The band opens up as you find the beat.' : `Half your taps landed within ${spread} ms of your usual timing.` + (was && pct > was ? ` That beats your old best of ${was}%.` : '');
         $('figs').innerHTML = [[pct + '%', 'of strokes on the beat'], [best, 'longest run in a row'], [fine, 'dead centre']].map(([a, b]) => `<div><b>${a}</b><span>${b}</span></div>`).join('');
         const by = {}; for (const n of real) if (n.move !== 'Finish') { const q = by[n.move] ??= [0, 0]; q[1]++; if (n.got !== 'miss') q[0]++; }
         $('bym').innerHTML = Object.entries(by).map(([k, [a, b]]) => `<div><span>${k}</span><u><i style="width:${100 * a / b}%"></i></u><span>${Math.round(100 * a / b)}%</span></div>`).join('');
@@ -102,7 +102,7 @@
     }
 
     // ---- Riding
-    let jT;
+    let jT, cue = '', tip = false;
     function say(t, col) { const j = $('judge'); j.textContent = t; j.style.color = col; j.style.opacity = 1; clearTimeout(jT); jT = setTimeout(() => j.style.opacity = 0, 260); }
     function land(n, kind, foot) {
       n.got = kind;
@@ -120,7 +120,11 @@
       if (foot) bump[foot < 0 ? 0 : 1] = Math.max(.6, bump[foot < 0 ? 0 : 1]);
       const now = c + clamp((ts - last) / 1000, -.05, .1) / song.spb; let hit = null, gap = 9;
       for (let i = first; i < notes.length && notes[i].c < now + 2; i++) { const n = notes[i]; if (n.got || (foot && n.foot && n.foot !== foot)) continue; const e = (now - n.c) * song.spb - cal; if (Math.abs(e) < Math.abs(gap)) { gap = e; hit = n; } }
-      if (!hit || Math.abs(gap) > OKMS + .03) { flow = Math.max(0, flow - .02); return; }
+      if (!hit || Math.abs(gap) > OKMS + .03) {
+        flow = Math.max(0, flow - .02); let near = .3, w = '';
+        for (let i = Math.max(0, first - 8); i < notes.length && notes[i].c < now + 2; i++) { const n = notes[i], e = (now - n.c) * song.spb - cal; if ((n.got && n.got !== 'miss') || Math.abs(e) >= near) continue; const wrong = foot && n.foot && n.foot !== foot; if (wrong && Math.abs(e) > OKMS) continue; near = Math.abs(e); w = wrong ? 'Other foot' : e < 0 ? 'Early' : 'Late'; }
+        if (w) say(w, '#fff'); return;
+      }
       const raw = gap + cal; errs.push(raw);
       // Nudge toward the rider's own timing, never snap: speaker and screen delay differ on every device.
       cal = clamp(cal + (raw - cal) * .07, -.14, .14); store.set('cal', +cal.toFixed(4));
@@ -176,10 +180,11 @@
       if (state === 'ride') {
         for (; first < notes.length && notes[first].c < c - 1.6; first++);
         for (let i = first; i < notes.length && notes[i].c < c + .5; i++) { const n = notes[i]; if (n.got) continue; if (auto) { if (n.c <= c) land(n, 'perfect'); } else if ((c - n.c) * song.spb - cal > OKMS) land(n, 'miss'); }
-        if (m.name !== lastMove) { lastMove = m.name; $('mv').textContent = m.name; const q = e.cues.find(q => q.type.startsWith('resist')); $('cue').textContent = m.cue || (q ? q.text : ''); }
+        if (m.name !== lastMove) { lastMove = m.name; $('mv').textContent = m.name; const q = e.cues.find(q => q.type.startsWith('resist')); cue = m.cue || (q ? q.text : ''); if (!tip) $('cue').textContent = cue; }
+        const help = !auto && c < 16 && errs.length < 8; if (help !== tip) { tip = help; $('cue').textContent = tip ? 'Left, right, as each block reaches the bike' : cue; }
         const E = song.routine.events; let j = evI; while (j < E.length && E[j].move === m) j++; const left = j < E.length ? Math.ceil(E[j].start - c) : 0;
         const nt = !inside ? (c < 0 ? 'Listen for the beat' : 'Over the line') : j < E.length && left <= 32 ? `${E[j].move.name} in ${left}` : `${Math.round(song.bpm * m.revs)} rpm, ${song.bpm} bpm`; if ($('nx').textContent !== nt) $('nx').textContent = nt;
-        if (c > 24) $('feet').style.opacity = 0; if (miniS) { const p = miniS.at(clamp(c, 0, song.total)); $('dot')?.setAttribute('cx', p[0]); $('dot')?.setAttribute('cy', p[1]); $('cr')?.setAttribute('width', p[0]); }
+        if (c > 24 && errs.length >= 8) $('feet').style.opacity = 0; if (miniS) { const p = miniS.at(clamp(c, 0, song.total)); $('dot')?.setAttribute('cx', p[0]); $('dot')?.setAttribute('cy', p[1]); $('cr')?.setAttribute('width', p[0]); }
       }
       kick = Math.pow(1 - mod(c, 1), 3); bump = bump.map(b => b * Math.exp(-dt * 11));
       const day = state === 'menu' ? .56 : clamp(c / song.total, 0, 1); world.setDay(day);

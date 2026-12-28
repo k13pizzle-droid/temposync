@@ -19,7 +19,7 @@ button:hover{background:#0000000f}
 .ride #sheet{transform:translateX(-102%);visibility:hidden;transition:transform .55s cubic-bezier(.6,0,.2,1),visibility 0s .55s}
 #load{margin:auto 0 0;font-weight:600}
 .row{margin-bottom:12px}
-label,legend{display:block;padding:0;margin-bottom:5px;font-weight:600;font-size:15px}
+label,legend{display:block;padding:0;margin-bottom:5px;font-weight:600;font-size:16px}
 input,select{width:100%;border:0;background:var(--cream);padding:0 12px;-webkit-user-select:text;user-select:text}
 select{appearance:none;background:var(--cream) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%2314181a' stroke-width='2'/%3E%3C/svg%3E") no-repeat right 12px center;padding-right:32px}
 .join{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
@@ -35,12 +35,12 @@ fieldset{border:0;padding:0;margin:0 0 12px}
 figure{margin:0 0 14px}
 #prof{display:block;width:100%;height:118px;overflow:visible}
 #prof text{font:800 16px var(--head);fill:var(--red)}
-figcaption{font-size:15px;line-height:1.4;padding-top:8px}
+figcaption{font-size:16px;line-height:1.4;padding-top:8px}
 figcaption span{display:block}
 #facts{font-weight:600}
 .go{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:8px;margin-bottom:12px}
 .go button{min-height:56px;padding-inline:10px}
-.how{font-size:15px;margin:0}
+.how{font-size:16px;margin:0}
 
 #hud{position:fixed;z-index:1;inset:0;pointer-events:none;color:#fff;opacity:0;transition:opacity .4s}
 .ride #hud{opacity:1}
@@ -62,10 +62,10 @@ figcaption span{display:block}
 
 .figs{display:grid;grid-template-columns:repeat(3,auto);gap:8px 18px;justify-content:space-between;margin:4px 0 16px}
 .figs b{display:block;font:800 48px/.9 var(--head)}
-.figs span{font-size:15px;line-height:1.25;display:block;margin-top:4px}
+.figs span{font-size:16px;line-height:1.25;display:block;margin-top:4px}
 #hist{display:block;width:100%;height:92px;overflow:visible}
-#hist text{font:500 14px Barlow,sans-serif;fill:var(--ink)}
-#bym{margin-bottom:16px;font-size:15px}
+#hist text{font:500 16px Barlow,sans-serif;fill:var(--ink)}
+#bym{margin-bottom:16px;font-size:16px}
 #bym div{display:grid;grid-template-columns:minmax(0,9.5em) minmax(0,1fr) 3em;gap:10px;align-items:center;padding:3px 0}
 #bym u{display:block;height:10px;border-radius:3px;background:#0000002b;text-decoration:none;overflow:hidden}
 #bym u i{display:block;height:100%;background:var(--ink)}
@@ -75,9 +75,10 @@ figcaption span{display:block}
   #sheet{width:auto;right:0;top:auto;max-height:64%;padding:18px 18px calc(16px + var(--safe))}
   .ride #sheet{transform:translateY(102%)}
   h1{margin-bottom:6px;font-size:46px}
-  #setup p{font-size:15px;line-height:1.35;margin-bottom:10px}
+  #setup p{line-height:1.35;margin-bottom:10px}.wide{display:none}.opts{grid-template-columns:1fr;gap:0}
   #prof{height:84px}figure{margin-bottom:10px}figcaption{padding-top:5px}
   .row,fieldset{margin-bottom:10px}
 }
 @media(max-height:760px) and (min-width:761px){#prof{height:84px}h1{font-size:46px}#sheet{padding-block:18px}}
+@media(max-height:480px){.wide{display:none}h1{margin-bottom:4px;font-size:40px}#sheet{padding-block:14px}#setup p{line-height:1.35;margin-bottom:8px}.opts{grid-template-columns:1fr;gap:0}#feet{bottom:calc(66px + var(--safe))}}
 @media(prefers-reduced-motion:reduce){#sheet,#hud,#feet{transition:none}}
