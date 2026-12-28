@@ -116,6 +116,31 @@ r.expect("swept tempo accuracy ≥ 90%", sweepSummary.tempoAccuracy >= 0.90,
 r.expect("swept phase accuracy ≥ 90%", sweepSummary.phaseAccuracy >= 0.90,
          String(format: "(got %.0f%%)", sweepSummary.phaseAccuracy * 100))
 
+print("\nTempo precision over a whole song (240 s fixtures):")
+// The 20 and 30 second fixtures above cannot see a tempo that is a few tenths of a BPM out. Four
+// minutes can: 0.3 BPM out at 100 BPM is more than a whole beat of drift by the last bar.
+func medianBeatErrorMs(estimated: [Double], truth: [Double]) -> Double {
+    guard !estimated.isEmpty, !truth.isEmpty else { return .infinity }
+    let errors = truth.map { beat in estimated.map { abs($0 - beat) }.min()! }.sorted()
+    let mid = errors.count / 2
+    return 1000 * (errors.count % 2 == 0 ? (errors[mid - 1] + errors[mid]) / 2 : errors[mid])
+}
+var longTempoOK = true
+var longPhaseOK = true
+for bpm in [100.0, 128.0, 174.0] {
+    let f = SyntheticFixtures.clickTrack(name: "long-\(Int(bpm))", bpm: bpm, durationSeconds: 240)
+    let analysis = analyzer.analyze(f.buffer)
+    let whole = medianBeatErrorMs(estimated: analysis.grid.beatTimes, truth: f.trueBeatTimes)
+    let lastTenth = Array(f.trueBeatTimes.suffix(max(8, f.trueBeatTimes.count / 10)))
+    let tail = medianBeatErrorMs(estimated: analysis.grid.beatTimes, truth: lastTenth)
+    print(String(format: "  true %6.1f  est %8.3f  phase %5.1fms whole song, %5.1fms over the last tenth",
+                 bpm, analysis.tempo.bpm, whole, tail))
+    if abs(analysis.tempo.bpm - bpm) > 0.05 { longTempoOK = false }
+    if whole > ScoringHarness.phaseTargetMs || tail > ScoringHarness.phaseTargetMs { longPhaseOK = false }
+}
+r.expect("tempo within 0.05 BPM on every 240 s fixture", longTempoOK)
+r.expect("beat phase ≤ 50 ms across the whole song and over its last tenth", longPhaseOK)
+
 // MARK: Real-song fixture set (spec open question 3)
 
 print("\nReal-song fixture set (Kevin's spin playlist) — manifest loaded from RealTrackFixtures:")

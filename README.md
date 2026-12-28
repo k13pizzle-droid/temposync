@@ -84,7 +84,8 @@ The XCTest suite runs the same three sweeps, the first over 12 seeds instead of 
 ## BeatKit — the audio-understanding spike (§B3, open question 1)
 
 Offline pipeline: `AudioBuffer` → spectral-flux **onset envelope** (vDSP FFT) → **autocorrelation
-tempo** (with parabolic sub-lag refinement + half/double folding) → **beat-phase lock** →
+tempo** (with parabolic sub-lag refinement, a second refinement on multiples of the beat lag, and
+half/double folding) → **beat-phase lock** →
 **section detection** (energy-step + phrase snap). Reads/writes 16-bit PCM WAV for fixtures.
 
 Scored against the spec's success bar on synthetic click tracks:
@@ -92,8 +93,9 @@ Scored against the spec's success bar on synthetic click tracks:
 | Metric | Spec bar | Result |
 |---|---|---|
 | Tempo accuracy (within half/double) | ≥ 90% | **100%** (canonical 3 + 15-tempo sweep) |
-| Beat-phase error | ≤ 50 ms | **100% pass** (14.8–40.9 ms on canonical 3) |
-| Section boundary (energy jump) | — | located within 0.04–0.48 s |
+| Beat-phase error | ≤ 50 ms | **100% pass** (under 7 ms on canonical 3) |
+| Tempo held over a whole song | — | within 0.05 BPM on 240 s fixtures, beat phase under 10 ms to the end |
+| Section boundary (energy jump) | — | located within 0.5 s |
 | Half/double via `knownBPM` (GetSongBPM prior) | — | snaps to correct octave |
 
 **Open-question 1 is answered: hand-rolled Accelerate DSP clears the bar — no need to compile aubio.**
