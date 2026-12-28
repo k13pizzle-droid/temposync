@@ -25,17 +25,26 @@ public struct BeatClock: Sendable, Equatable {
 
     public var periodSeconds: Double { bpm > 0 ? 60.0 / bpm : 0 }
 
+    /// Past this many beats there is no song left to be in (at 200 BPM it is close to ten million
+    /// years), and `Int` cannot hold a count much larger. Treated like a time that is not a number.
+    private static let beatLimit = 1e15
+
+    /// The position at `time`. A time before beat 0 clamps to beat 0. A time, tempo, or offset that
+    /// is not a finite number has no position, so it also reads as beat 0 with phase 0 rather than
+    /// trapping: the system music player can report NaN for the playback time around a track
+    /// change, and this is called at display refresh rate for the whole ride.
     public func position(at time: Double) -> BeatPosition {
-        guard bpm > 0 else { return BeatPosition(beatIndex: 0, phase: 0, countInPhrase: 0, phraseIndex: 0) }
-        let elapsed = time - beatOffset
-        let beats = elapsed / periodSeconds
-        let index = max(0, Int(beats.rounded(.down)))
-        let phase = beats < 0 ? 0 : beats - beats.rounded(.down)
+        let origin = BeatPosition(beatIndex: 0, phase: 0, countInPhrase: 0, phraseIndex: 0)
+        guard bpm > 0, bpm.isFinite, time.isFinite, beatOffset.isFinite else { return origin }
+        let beats = (time - beatOffset) / periodSeconds
+        guard beats.isFinite, beats > 0, beats < Self.beatLimit else { return origin }
+        let whole = beats.rounded(.down)
+        let index = Int(whole)
         let phraseLen = Routine.phraseLength   // 32
         return BeatPosition(
             beatIndex: index,
-            phase: phase,
-            countInPhrase: ((index % phraseLen) + phraseLen) % phraseLen,
+            phase: beats - whole,
+            countInPhrase: index % phraseLen,
             phraseIndex: index / phraseLen
         )
     }

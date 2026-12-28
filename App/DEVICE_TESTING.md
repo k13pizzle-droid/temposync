@@ -15,24 +15,31 @@ should match RPM. All addressed. **"Ride to my music" (Mode H) is now the primar
    internal block of the same thing.
 3. **Track changes are detected** — skip a song or let it end and the app rebuilds for the new track
    (title, BPM, routine) within a second.
-4. **GetSongBPM wired.** Settings → paste your API key (free at getsongbpm.com/api). With a key, ANY
-   song's real BPM resolves automatically — looked up once per song, then cached on-device forever.
-   Without a key you still get the 10 seeded fixture tracks + honest "BPM est." elsewhere.
-5. **Mic mode (Mode S) shelved from the UI** per your call — the code stays dormant for the future
-   "calibration ride". No mic prompt anymore.
+4. **Tempo lookup wired.** A song's real BPM resolves automatically: the 10 seeded fixture tracks
+   offline, a downloaded track by measuring its own audio on the phone, anything else by a lookup
+   from Deezer (no key) and then GetSongBPM (only if the build has a key; see below). A BPM that is
+   found is cached on-device forever. A song nothing knows shows an honest "BPM est."
+5. **Live mic coaching (Mode S) shelved from the UI** per your call — the code stays dormant. The
+   calibration ride has since shipped ("Calibrate a playlist" on the home screen) and is the one
+   place the app asks for the microphone.
 6. **Pictogram cadence**: the rider's legs turn exactly one crank revolution per 2 beats — i.e. the
    ~RPM number shown in the header. (During sprints the legs intentionally double to one rev/beat.)
 
-## Setup: get your GetSongBPM key (2 min, yours to do)
+## Setup: GetSongBPM key (optional, 2 min)
+The app works without one: on-device analysis and Deezer need no key. A key adds GetSongBPM as one
+more source.
 1. Go to **getsongbpm.com/api** → sign up (free) → copy the API key.
-2. In the app: **Settings → Tempo data → paste the key.**
+2. Either build it in: put it in `App/Sources/Secrets.swift` (gitignored; `generate.sh` creates the
+   file with an empty key on first run). Or in the app: **Settings → Tempo data → paste the key**,
+   which overrides the built-in one.
 (Their terms require the "Tempo data by GetSongBPM" attribution link — it's in Settings.)
 
 ## What to test
 
 ### Ride to my music (Mode H — the main flow)
 Play any song in the Music app, then open **Ride to my music**.
-- [ ] Status shows track title + real BPM (fixture tracks work with no key; others need the key).
+- [ ] Status shows track title + real BPM (fixture tracks resolve offline; other songs need a
+      downloaded file to measure, or a network lookup).
 - [ ] **Pacing feels like a class now?** Long blocks, one signature move recurring at choruses,
       sprints ~30 s max. This is the thing to judge.
 - [ ] Skip to the next track mid-ride → title/BPM/routine update within ~1 s.
@@ -41,11 +48,12 @@ Play any song in the Music app, then open **Ride to my music**.
 - [ ] Play an obscure song with a key set → BPM resolves after a beat (status updates from
       "BPM est." to the real number).
 
-### Known honest limitation (unchanged)
-Section *timing* (when the chorus actually hits) is still a template guess scaled to song length —
-no service provides section maps, and DRM blocks analyzing the audio. The fix is the shelved
-calibration ride (play the song out loud once, the app learns its real structure); revisit when
-you want it.
+### Known honest limitation
+Section *timing* (when the chorus actually hits) is a template guess scaled to song length until
+the app has learned the song. A downloaded track is learned from its own audio automatically. A
+streamed-only track cannot be read (no service provides section maps, and DRM blocks analyzing the
+audio), so it stays a guess until a calibration ride (play the playlist out loud once, the app
+learns each song's real structure).
 
 ## What to send back
 Pacing verdict (does it ride like a class?), any track where the BPM came back wrong, and whether
@@ -58,7 +66,9 @@ track-skip pickup feels fast enough.
 cd App && ./generate.sh && open TempoSync.xcodeproj
 ```
 `generate.sh` regenerates the project and keeps your signing team: it lives in
-`App/Signing.xcconfig` (gitignored, created on first run). Set it once —
+`App/Signing.xcconfig` (gitignored, created on first run). The first run also creates
+`App/Sources/Secrets.swift` (gitignored) with an empty GetSongBPM key; the app does not compile
+without that file. Set the team once —
 
 ```
 DEVELOPMENT_TEAM = XXXXXXXXXX      # Xcode → Settings → Accounts → Team ID

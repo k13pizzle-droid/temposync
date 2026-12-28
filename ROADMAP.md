@@ -20,13 +20,13 @@
 ---
 
 ## NEXT — committed, in order
-1. **Calibration ride** (approved): play a class playlist over the phone speaker once; the mic learns
+1. ✅ *Shipped (see top).* **Calibration ride** (approved): play a class playlist over the phone speaker once; the mic learns
    each song's true section timing (drops/choruses), keyed to the same track IDs Mode H uses. Every
    later headphone ride gets real chorus timing instead of template guesses. This is the single
    biggest quality unlock left. Plumbing exists (dormant Mode S, SectionMapStore, track-change
    detection); remaining work: progressive envelope accumulation, end-of-song segmentation, a
    "Calibrate" flow with per-song progress.
-2. **Watch companion** (approved): transition/countdown/resistance-change haptics via
+2. ✅ *Shipped (see top).* **Watch companion** (approved): transition/countdown/resistance-change haptics via
    WatchConnectivity so the rider never looks at the phone mid-sprint; move name on the wrist.
    Needs Kevin's paired Watch for the test loop. (Per-beat haptic pulses are impossible over BT
    latency — transitions only, by design.)
@@ -34,23 +34,23 @@
    re-sign dance and enables outside testers.
 
 ## Class builder — near-term improvements
-- **Drag to reorder** the planned list manually (grip handles), on top of swipe-remove.
-- **Per-song role override** — tap the role badge to change a song's job; planner respects pins.
-- **Saved classes** — name a built class, re-ride it (same seeds = identical class, which is the
-  point: learnable rides), share later.
-- **Pre-ride storyboard** — the block timeline (already generated internally) as a scrollable
+- ✅ *Shipped.* **Drag to reorder** the planned list manually (grip handles), on top of swipe-remove.
+- ✅ *Shipped.* **Per-song role override** — tap the role badge to change a song's job; planner respects pins.
+- ✅ *Shipped, except sharing.* **Saved classes** — name a built class, re-ride it (same seeds =
+  identical class, which is the point: learnable rides), share later.
+- ✅ *Shipped.* **Pre-ride storyboard** — the block timeline (already generated internally) as a scrollable
   preview: see every move block, duration, and section before riding.
-- **Class templates** — climb-heavy day, sprint intervals, recovery spin, arms focus: presets that
-  re-weight the arc.
-- **Per-class effort override** (Settings default + a dial on the setup screen).
+- ✅ *Shipped, except arms focus.* **Class templates** — climb-heavy day, sprint intervals, recovery
+  spin, arms focus: presets that re-weight the arc.
+- ✅ *Shipped.* **Per-class effort override** (Settings default + a dial on the setup screen).
 - **Smarter duration fit** — trim/extend via song selection to land within ±1 min of target.
 
 ## Ride experience — near-term
-- **End-of-ride summary** — time, songs, sprint count, peak minutes, streak; feeds history.
-- **Voice cues (optional)** — short spoken countdowns ("Sprint in 4") via AVSpeechSynthesizer with
+- ✅ *Shipped.* **End-of-ride summary** — time, songs, sprint count, peak minutes, streak; feeds history.
+- ✅ *Shipped.* **Voice cues (optional)** — short spoken countdowns ("Sprint in 4") via AVSpeechSynthesizer with
   audio ducking; toggle in Settings. Visual-first stays the default.
-- **Live Activity / lock-screen** — current move + countdown on the Lock Screen & Dynamic Island.
-- **"Too hard / too easy" in-ride feedback** — one-tap adjust that re-biases the rest of the class.
+- ✅ *Shipped.* **Live Activity / lock-screen** — current move + countdown on the Lock Screen & Dynamic Island.
+- ✅ *Shipped.* **"Too hard / too easy" in-ride feedback** — one-tap adjust that re-biases the rest of the class.
 - **Landscape handlebar layout** + optional screen-dim mode (battery/burn-in on long rides).
 - **Auto-pause polish** — music stops → ride pauses cleanly (partially done via pause-freeze).
 - **Pictogram v2** — richer character (filled silhouette option), form-tip sheet per move
@@ -93,7 +93,9 @@
 - [ ] Launch screen, App Store screenshots, preview video of a live ride.
 - [ ] Onboarding flow: what it does, permissions education (mic/media), bike-setup tips, safety
       disclaimer ("consult a physician…" — standard fitness-app legal).
-- [ ] Privacy policy + terms. Our story is strong (all DSP on-device, nothing uploaded) — say it loudly.
+- [ ] Privacy policy + terms. Our story is strong (all DSP on-device, no audio uploaded) — say it loudly.
+      The one thing that does leave the phone is a song's title and artist, sent to Deezer and
+      GetSongBPM to look up its tempo; the policy has to say so.
 - [ ] App Review prep: media-library usage justification, attribution links (GetSongBPM requirement).
 
 **Quality & trust**
@@ -102,16 +104,19 @@
 - [ ] Empty/error states: no playlists, no Apple Music subscription, song unavailable, offline
       (BPM lookups fail gracefully — already do — but say so in UI).
 - [ ] Battery/thermal profiling: TimelineView at display refresh on a 120 Hz phone — consider
-      capping the pulse at 60 fps.
+      capping the pulse at 60 fps. (The live screen's pulse is already capped at 60 fps in code.)
 - [ ] Localization scaffold (strings extracted) even if English-only at launch.
 - [ ] Crash reporting + privacy-respecting analytics (e.g. TelemetryDeck), opt-in.
 
 **Engineering hygiene**
-- [ ] **`git init` + GitHub remote** — the project has no version control today (!). First step of
-      any production path. CI after: GitHub Actions running `swift test` × 3 packages + xcodebuild.
+- [x] **`git init` + GitHub remote** — done: the repo is on GitHub, and GitHub Actions
+      (`.github/workflows/ci.yml`) runs `swift test` × 3 packages + an unsigned simulator xcodebuild
+      on every pull request.
 - [ ] Release configuration, version/build automation, feature flags (roll calibration out safely).
-- [ ] UI test smoke suite (launch → demo ride → class setup) on top of the 46 unit tests.
-- [ ] iPad layout (`TARGETED_DEVICE_FAMILY` currently iPhone-only) — gym tablet mounts are a thing.
+- [ ] UI test smoke suite (launch → demo ride → class setup) on top of the 107 unit tests
+      (RoutineKit 41, BeatKit 17, RhythmCoachCore 49).
+- [ ] iPad layout (`TARGETED_DEVICE_FAMILY` is now `1,2`, so the app installs on iPad; no
+      tablet-specific layout yet) — gym tablet mounts are a thing.
 
 **Business (when ready)**
 - [ ] Monetization decision: likely free ride + premium class builder/calibration ("TempoSync Pro"

@@ -42,7 +42,8 @@ public struct Move: Sendable, Hashable, Codable, Identifiable {
     public let sectionAffinity: Set<SectionType>
     /// If true, the move needs adequate flywheel resistance even while seated (e.g. climbs, sprints).
     public let requiresResistanceFloor: Bool
-    /// Upper-body / hand choreography — gated by the density cap (≤1 block per 2 phrases).
+    /// Upper-body / hand choreography — gated by the density cap (a continuous run of at most
+    /// `Grammar.maxUpperBodyRun` counts, then at least `Grammar.minUpperBodyGap` counts of legs).
     public let upperBody: Bool
     /// Minimum rider skill to be offered this move.
     public let skillTier: SkillTier

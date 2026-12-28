@@ -11,6 +11,20 @@ if [ ! -f Signing.xcconfig ]; then
   echo "   Add your Apple team ID to it for device builds (Xcode > Settings > Accounts > Team ID)."
 fi
 
+# The app reads its built-in GetSongBPM key from Sources/Secrets.swift, which is gitignored, so a
+# fresh clone (or CI) had no such file and did not compile. Create an empty one on first run; the
+# app then looks tempos up with Deezer only, plus any key pasted in Settings.
+if [ ! -f Sources/Secrets.swift ]; then
+  cat > Sources/Secrets.swift <<'SWIFT'
+// Local and gitignored: never commit this file.
+// Put your GetSongBPM API key between the quotes (free at getsongbpm.com/api), or leave it empty.
+enum Secrets {
+    static let defaultGetSongBPMKey = ""
+}
+SWIFT
+  echo "Created App/Sources/Secrets.swift with an empty GetSongBPM key."
+fi
+
 xcodegen generate
 
 # Turn OFF Xcode's automatic scheme creation. project.yml declares shared schemes for the three

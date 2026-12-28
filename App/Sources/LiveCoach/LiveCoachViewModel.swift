@@ -318,9 +318,11 @@ final class LiveCoachViewModel: ObservableObject {
     /// (Re)build the routine for a track: learned SectionMap if one exists, BPM via the waterfall
     /// (cache/seed immediately; the API rung fills in asynchronously and rebuilds at the true tempo).
     private func configureModeH(for info: NowPlayingInfo) {
+        // Count a song once. This also runs again for the song that is already playing, when its
+        // on-device learn finishes and on every difficulty nudge, and those are not new songs.
+        if info.trackKey != currentTrackKey { songsSeen += 1 }
         currentTrackKey = info.trackKey
         currentInfo = info
-        songsSeen += 1
         seekGrace = nil
         playbackAnchor = (nowPlayingSource?.currentTime() ?? 0, now())
         refreshArtwork()

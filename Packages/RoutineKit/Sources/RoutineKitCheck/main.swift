@@ -44,7 +44,7 @@ r.check("Rule 3 — resistance-floor precedence",
         Grammar.checkResistanceFloor(routine.events))
 r.check("Rule 4 — dwell minimum (≥ 8 counts)",
         Grammar.checkDwellMinimum(routine.events))
-r.check("Rule 5 — upper-body density cap (≤ 1 / 2 phrases)",
+r.check("Rule 5 — upper-body density cap (runs ≤ 32 counts, ≥ 16 counts of legs between)",
         Grammar.checkDensityCap(routine.events))
 r.check("Rule 6 — step-down after 2 peak phrases (never 3 consecutive)",
         Grammar.checkRecovery(routine))
@@ -67,6 +67,54 @@ let diffTrack = RoutineRequest(trackKey: "sample:other-track", bpm: request.bpm,
                                skillLevel: request.skillLevel, intensity: request.intensity,
                                seed: request.seed)
 r.expect("same seed, different track key → different routine", gen.generate(diffTrack) != a)
+
+// Golden snapshots: the two calls above run in one process, so they cannot see a change that
+// reshuffles every song the same way (a new RNG formula, toolchain or platform). These compare
+// against values recorded on 2026-12-23; `GoldenRoutineTests` holds the same values and more.
+// Only re-record when changing every rider's saved classes is the intent.
+print("\nGolden snapshots — same song, same class across versions and platforms:")
+r.expect("sample anthem (seed 42) matches its recorded fingerprint",
+         routine.fingerprint == 0x63d9_f8a6_2c3b_4a14,
+         "(got 0x\(String(routine.fingerprint, radix: 16)))")
+
+/// A 9-phrase song in the shape `StructurePrior` gives a short track.
+let shortSong: [Section] = {
+    let shape: [(SectionType, Int)] = [(.intro, 1), (.verse, 2), (.chorus, 1), (.verse, 2), (.chorus, 2), (.outro, 1)]
+    var sections: [Section] = []
+    var count = 0
+    for (type, phrases) in shape {
+        sections.append(Section(type: type, startCount: count, counts: phrases * 32))
+        count += phrases * 32
+    }
+    return sections
+}()
+let allRoles: [SongRole?] = [nil] + SongRole.allCases
+let allDials: [IntensityDial] = [.superEasy, .easy, .medium, .hard, .superHard]
+
+var sweepDigest: UInt64 = 0xcbf2_9ce4_8422_2325
+var sweepRuns = 0
+for (layoutName, sections) in [("anthem", request.sections), ("short", shortSong)] {
+    for seed in UInt64(0)..<10 {
+        for role in allRoles {
+            for dial in allDials {
+                for skill in SkillTier.allCases {
+                    for bpm in [96.0, 128.0] {
+                        let req = RoutineRequest(
+                            trackKey: "sweep:\(layoutName):\(role?.rawValue ?? "none"):\(Int(bpm))",
+                            bpm: bpm, sections: sections,
+                            confidence: seed % 2 == 0 ? .learned : .prior,
+                            skillLevel: skill, intensity: dial, seed: seed, classRole: role)
+                        sweepDigest = (sweepDigest ^ gen.generate(req).fingerprint) &* 0x0000_0100_0000_01B3
+                        sweepRuns += 1
+                    }
+                }
+            }
+        }
+    }
+}
+r.expect("digest over \(sweepRuns) routines (every role, dial, skill, 96 and 128 BPM) matches",
+         sweepDigest == 0x221b_9b4f_5fae_e49a,
+         "(got 0x\(String(sweepDigest, radix: 16)))")
 
 print("\n§B4 rule 9 — intensity dial biases effort:")
 func avgIntensity(_ routine: Routine) -> Double {
@@ -97,29 +145,176 @@ r.expect("skill-1 rider never gets a skill-2+ move", noviceMax == 1, "(max seen 
 print("\nFull validation pass:")
 r.check("all §B4 rules together", Grammar.validate(routine, request: request))
 
-print("\nFuzz sweep — grammar must hold across many settings:")
+print("\nFuzz sweep — grammar must hold across every setting the app can send:")
+
+/// Everything `Grammar.validate` checks, plus three things it does not: the events cover a
+/// whole-phrase song end to end with no gap or overlap, resistance cues strictly alternate, and
+/// no countdown points at a moment before the song starts.
+func fuzzProblems(_ routine: Routine, _ request: RoutineRequest) -> [String] {
+    var problems = Grammar.validate(routine, request: request)
+    var cursor = routine.startCount
+    for event in routine.events {
+        if event.startCount != cursor {
+            problems.append("gap or overlap at \(cursor) (next block starts at \(event.startCount))")
+            break
+        }
+        cursor = event.endCount
+    }
+    if cursor != routine.endCount { problems.append("blocks end at \(cursor), song ends at \(routine.endCount)") }
+    var resistanceUp = false
+    for cue in routine.events.flatMap({ $0.cues }) {
+        switch cue.type {
+        case .resistanceUp:
+            if resistanceUp { problems.append("resistance up cue while already up at \(cue.atCount)") }
+            resistanceUp = true
+        case .resistanceDown:
+            if !resistanceUp { problems.append("resistance down cue while already down at \(cue.atCount)") }
+            resistanceUp = false
+        case .countdown:
+            if cue.atCount < routine.startCount { problems.append("countdown before the song starts at \(cue.atCount)") }
+        default:
+            break
+        }
+    }
+    return problems
+}
+
+let fuzzRoles: [SongRole?] = [nil] + SongRole.allCases
+let fuzzDials: [IntensityDial] = [.superEasy, .easy, .medium, .hard, .superHard]
+
+// The sample anthem: all three skills, all five dial steps (the in-ride nudge reaches 0.0 and
+// 1.0), both confidences, every class role and none, and a tempo either side of the 120 BPM
+// Standing Climb gate.
 var fuzzViolations: [String] = []
 var fuzzRuns = 0
-for seed in UInt64(0)..<120 {
+var standingClimbBelowGate = 0
+var bookendTooHard: [String] = []
+for seed in UInt64(0)..<30 {
     for skill in SkillTier.allCases {
-        for dial in [IntensityDial.easy, .medium, .hard] {
+        for dial in fuzzDials {
             for conf in MapConfidence.allCases {
-                let req = SampleSongs.edmAnthem(seed: seed, skill: skill, intensity: dial, confidence: conf)
-                let rt = gen.generate(req)
-                let problems = Grammar.validate(rt, request: req)
-                if !problems.isEmpty {
-                    fuzzViolations.append("seed \(seed) skill \(skill.rawValue) dial \(dial.value) \(conf.rawValue): \(problems.first!)")
+                for role in fuzzRoles {
+                    for bpm in [96.0, 128.0] {
+                        let req = RoutineRequest(
+                            trackKey: "fuzz:\(role?.rawValue ?? "none")", bpm: bpm, sections: request.sections,
+                            confidence: conf, skillLevel: skill, intensity: dial, seed: seed, classRole: role)
+                        let rt = gen.generate(req)
+                        let label = "seed \(seed) skill \(skill.rawValue) dial \(dial.value) \(conf.rawValue) "
+                            + "role \(role?.rawValue ?? "none") bpm \(Int(bpm))"
+                        var problems = fuzzProblems(rt, req)
+                        let climbs = rt.events.filter { $0.move.name == "Standing Climb" }.count
+                        if bpm < 120 { standingClimbBelowGate += climbs }
+                        else if climbs > 0 { problems.append("Standing Climb at \(Int(bpm)) BPM") }
+                        if let first = problems.first { fuzzViolations.append("\(label): \(first)") }
+                        if role == .warmup || role == .cooldown,
+                           rt.events.contains(where: { $0.move.intensityTier > .moderate }) {
+                            bookendTooHard.append(label)
+                        }
+                        fuzzRuns += 1
+                    }
                 }
-                fuzzRuns += 1
             }
         }
     }
 }
-print("     ran \(fuzzRuns) generations")
-r.check("grammar holds across full fuzz sweep", fuzzViolations)
+print("     ran \(fuzzRuns) generations on the sample anthem")
+r.check("grammar holds across the full sweep (roles, dial 0.0 to 1.0, 96 and 128 BPM)", fuzzViolations)
+r.expect("Standing Climb is generated under 120 BPM (\(standingClimbBelowGate) blocks) and never above",
+         standingClimbBelowGate > 0)
+r.check("warm-up and cooldown songs never go above the moderate tier", bookendTooHard)
+
+// Songs of 1 to 12 phrases: the settle window, the build phrase and the forced step-down all have
+// edge cases when a song is only a few phrases long.
+var shortViolations: [String] = []
+var shortRuns = 0
+for phrases in 1...12 {
+    let shape: [SectionType] = [.intro, .verse, .verse, .chorus, .verse, .verse, .chorus, .chorus,
+                                .bridge, .chorus, .chorus, .outro]
+    var sections: [Section] = []
+    for type in shape.prefix(phrases) {
+        if let last = sections.last, last.type == type {
+            sections[sections.count - 1] = Section(type: type, startCount: last.startCount, counts: last.counts + 32)
+        } else {
+            sections.append(Section(type: type, startCount: sections.last?.endCount ?? 0, counts: 32))
+        }
+    }
+    for seed in UInt64(0)..<4 {
+        for skill in SkillTier.allCases {
+            for dial in fuzzDials {
+                for role in fuzzRoles {
+                    for bpm in [96.0, 128.0] {
+                        let req = RoutineRequest(
+                            trackKey: "short:\(phrases)", bpm: bpm, sections: sections,
+                            confidence: seed % 2 == 0 ? .learned : .prior, skillLevel: skill,
+                            intensity: dial, seed: seed, classRole: role)
+                        if let first = fuzzProblems(gen.generate(req), req).first {
+                            shortViolations.append("\(phrases) phrases seed \(seed) skill \(skill.rawValue) "
+                                + "dial \(dial.value) role \(role?.rawValue ?? "none") bpm \(Int(bpm)): \(first)")
+                        }
+                        shortRuns += 1
+                    }
+                }
+            }
+        }
+    }
+}
+print("     ran \(shortRuns) generations on songs of 1 to 12 phrases")
+r.check("grammar holds on short songs", shortViolations)
+
+// Sections on the 4-count grid that are not whole phrases. Nothing in the app produces these
+// today, but `Section` accepts them: the tail after the last whole phrase must be tiled in legal
+// block lengths, and a move must not start a block in a section it has no affinity for.
+print("\nSections that are not whole phrases:")
+var tailProblems: [String] = []
+for tail in stride(from: 4, through: 28, by: 4) {
+    let req = RoutineRequest(trackKey: "tail-\(tail)", bpm: 128,
+                             sections: [Section(type: .verse, startCount: 0, counts: 128 + tail)],
+                             confidence: .learned, skillLevel: .three, intensity: .hard, seed: 1)
+    tailProblems += Grammar.validate(gen.generate(req), request: req).map { "tail \(tail): \($0)" }
+}
+r.check("a tail of 4 to 28 counts is tiled in legal block lengths", tailProblems)
+
+let offPhraseRoles: [SongRole?] = [nil] + SongRole.allCases
+var offPhraseRNG = SplitMix64(seed: 20_261_223)
+var offPhraseViolations: [String] = []
+var offPhraseRuns = 0
+for layoutIndex in 0..<60 {
+    let lengths = [8, 12, 16, 20, 24, 32, 40, 48, 64, 96, 100, 128]
+    var sections: [Section] = []
+    var count = 0
+    for _ in 0..<(1 + Int(offPhraseRNG.next() % 10)) {
+        let length = lengths[Int(offPhraseRNG.next() % UInt64(lengths.count))]
+        let type = SectionType.allCases[Int(offPhraseRNG.next() % UInt64(SectionType.allCases.count))]
+        sections.append(Section(type: type, startCount: count, counts: length))
+        count += length
+    }
+    for seed in UInt64(0)..<2 {
+        for skill in SkillTier.allCases {
+            for dial in [IntensityDial.superEasy, .medium, .superHard] {
+                for role in offPhraseRoles {
+                    for bpm in [96.0, 128.0] {
+                        let req = RoutineRequest(
+                            trackKey: "fuzz-\(layoutIndex)", bpm: bpm, sections: sections,
+                            confidence: seed == 0 ? .learned : .prior, skillLevel: skill,
+                            intensity: dial, seed: seed, classRole: role)
+                        if let problem = Grammar.validate(gen.generate(req), request: req).first {
+                            offPhraseViolations.append(
+                                "layout \(layoutIndex) seed \(seed) skill \(skill.rawValue) dial \(dial.value) "
+                                + "role \(role?.rawValue ?? "none") bpm \(Int(bpm)): \(problem)")
+                        }
+                        offPhraseRuns += 1
+                    }
+                }
+            }
+        }
+    }
+}
+print("     ran \(offPhraseRuns) generations over 60 random layouts")
+r.check("grammar holds when section boundaries fall inside phrases", offPhraseViolations)
 
 // Resistance eases off (round-9 regression): the down-cue must actually fire — it used to key on
 // the .recovery tier, which no library move carries anymore, leaving resistance stuck high forever.
+print("\nResistance cues:")
 var resistanceProblems: [String] = []
 var downCues = 0
 for seed in UInt64(1)...30 {

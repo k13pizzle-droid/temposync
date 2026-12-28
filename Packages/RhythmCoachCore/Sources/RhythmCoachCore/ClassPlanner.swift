@@ -73,7 +73,8 @@ public struct ClassPlan: Sendable, Equatable {
 ///
 /// Two modes:
 ///  · `reorder: true` — songs are ASSIGNED to arc slots by BPM fit (climbs get the slow songs,
-///    the sprint anthem gets the high-energy tempo), then played in arc order.
+///    the sprint anthem gets the high-energy tempo), then played in arc order. Each track is used
+///    once, even if the playlist holds it twice.
 ///  · `reorder: false` — the playlist's own order is respected; arc roles map onto it 1:1.
 public struct ClassPlanner: Sendable {
     public init() {}
@@ -118,6 +119,12 @@ public struct ClassPlanner: Sendable {
 
     public func plan(songs: [ClassSong], format: ClassFormat, reorder: Bool,
                      style: ClassStyle = .standard) -> ClassPlan {
+        // Reorder mode uses each track once: it takes a song out of the pool by track key. So a
+        // playlist that holds the same track twice counts once there. Counting both copies sized
+        // the arc for songs that were not in the pool, and the slots filled last were left empty:
+        // a class could end without a cooldown, or lose every recovery song.
+        var seen = Set<String>()
+        let songs = reorder ? songs.filter { seen.insert($0.trackKey).inserted } : songs
         guard songs.count >= 2 else {
             let fallback = songs.map { PlannedSong(song: $0, role: .run) }
             return ClassPlan(format: format, songs: fallback, reordered: false)

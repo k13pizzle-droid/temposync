@@ -1,0 +1,85 @@
+# CI for TempoSync. Runs on every pull request and on pushes to main.
+#
+# - RoutineKit is pure Swift, so its check harness and tests also run on Linux (the same
+#   check a cloud session can run).
+# - BeatKit needs Accelerate and RhythmCoachCore needs SwiftData, so their tests run on macOS.
+# - The same macOS job then generates the Xcode project from App/project.yml and builds it for
+#   the simulator, unsigned. It is the "does a fresh clone build" check; nothing is run on a device.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  routinekit-linux:
+    name: RoutineKit (Linux)
+    runs-on: ubuntu-24.04
+    container: swift:6.4
+    steps:
+      - uses: actions/checkout@v4
+      - name: Swift version
+        run: swift --version
+      - name: Check harness
+        working-directory: Packages/RoutineKit
+        run: swift run RoutineKitCheck
+      - name: Tests
+        working-directory: Packages/RoutineKit
+        run: swift test
+
+  # One macOS job, not two. Hosted macOS runners are scarce: a job no runner picks up within about
+  # 15 minutes is cancelled ("The job was not acquired by Runner of type hosted"), and two jobs
+  # asking at the same time were regularly losing one of them. Every step runs even if an earlier
+  # one failed, so a failing test does not hide whether the app still builds.
+  macos:
+    name: Packages and app build (macOS)
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Swift and Xcode versions
+        run: |
+          swift --version
+          xcodebuild -version
+      - name: RoutineKit tests
+        working-directory: Packages/RoutineKit
+        run: swift test
+      - name: BeatKit tests
+        if: ${{ !cancelled() }}
+        working-directory: Packages/BeatKit
+        run: swift test
+      - name: BeatKit check harness
+        if: ${{ !cancelled() }}
+        working-directory: Packages/BeatKit
+        run: swift run BeatKitCheck
+      - name: RhythmCoachCore tests
+        if: ${{ !cancelled() }}
+        working-directory: Packages/RhythmCoachCore
+        run: swift test
+      # The app: generate the Xcode project and build it for the simulator, unsigned.
+      - name: Install XcodeGen
+        id: xcodegen
+        if: ${{ !cancelled() }}
+        run: brew install xcodegen
+      - name: Generate the project
+        id: generate
+        if: ${{ !cancelled() && steps.xcodegen.outcome == 'success' }}
+        working-directory: App
+        run: ./generate.sh
+      # -destination only: adding -sdk iphonesimulator forces the embedded watchOS target
+      # onto the iOS SDK (see the README).
+      - name: Build the app
+        if: ${{ !cancelled() && steps.generate.outcome == 'success' }}
+        working-directory: App
+        run: |
+          xcodebuild -project TempoSync.xcodeproj -scheme TempoSync \
+            -destination 'platform=iOS Simulator,name=iPhone 17' \
+            -skipPackagePluginValidation \
+            build

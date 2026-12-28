@@ -12,6 +12,10 @@ public struct OnsetEnvelope: Sendable {
 
 /// Spectral-flux onset detector. Half-wave-rectified sum of positive magnitude changes between
 /// consecutive frames, then mean-subtracted so the envelope oscillates around zero.
+///
+/// The first frame has no frame before it, so its flux is 0, the same as `StreamingAnalyzer`.
+/// Measuring it against silence made the whole spectrum of the first frame count as one onset at
+/// t = 0, several times the size of a real one when the audio starts mid-music.
 public struct OnsetDetector: Sendable {
     public let frameSize: Int
     public let hopSize: Int
@@ -32,7 +36,7 @@ public struct OnsetDetector: Sendable {
         let fft = FFTProcessor(n: frameSize)
         let bins = frameSize / 2
 
-        var previous = [Float](repeating: 0, count: bins)
+        var previous: [Float]? = nil
         var flux: [Float] = []
         flux.reserveCapacity(samples.count / hopSize)
 
@@ -41,12 +45,16 @@ public struct OnsetDetector: Sendable {
         while pos + frameSize <= samples.count {
             for i in 0..<frameSize { frame[i] = samples[pos + i] * window[i] }
             let mags = fft.magnitudes(frame)
-            var sum: Float = 0
-            for i in 0..<bins {
-                let diff = mags[i] - previous[i]
-                if diff > 0 { sum += diff }
+            if let previous {
+                var sum: Float = 0
+                for i in 0..<bins {
+                    let diff = mags[i] - previous[i]
+                    if diff > 0 { sum += diff }
+                }
+                flux.append(sum)
+            } else {
+                flux.append(0)
             }
-            flux.append(sum)
             previous = mags
             pos += hopSize
         }

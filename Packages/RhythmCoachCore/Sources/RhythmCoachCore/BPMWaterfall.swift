@@ -38,7 +38,8 @@ public final class BPMWaterfall {
     }
 
     /// A full-waterfall miss is remembered for this long — an unknown song used to re-fire every
-    /// network rung on every ride, forever. Stale misses retry (catalogs grow).
+    /// network rung on every ride, forever. Stale misses retry (catalogs grow). Only a miss every
+    /// service actually answered is remembered; see `resolve`.
     private static let missSource = "miss"
     private static let missTTL: TimeInterval = 7 * 24 * 60 * 60
 
@@ -66,7 +67,7 @@ public final class BPMWaterfall {
     /// Persist an externally obtained tempo (e.g. on-device asset analysis) so future lookups are
     /// cache hits.
     public func store(bpm: Double, title: String, artist: String, source: String) {
-        guard bpm > 0 else { return }
+        guard bpm > 0, bpm.isFinite else { return }
         upsert(bpm: bpm, title: title, artist: artist, source: source)
     }
 
@@ -85,6 +86,11 @@ public final class BPMWaterfall {
     /// Full waterfall. Each service is tried in order; failures and misses fall through. Network
     /// errors degrade to nil rather than throwing — the caller keeps its default-BPM routine and
     /// stays honest about it.
+    ///
+    /// What gets remembered: a tempo a service returned, always. A miss, only when every service
+    /// answered and none knows the song. A lookup that failed (offline, timed out, cancelled,
+    /// rejected key, rate limit) says nothing about the song, so nothing is written and the next
+    /// ride asks again. A miss never replaces a tempo that reached the cache in the meantime.
     public func resolve(title: String, artist: String) async -> ResolvedBPM? {
         if let record = cachedRecord(title: title, artist: artist), record.bpm > 0 {
             return ResolvedBPM(bpm: record.bpm, source: .cache)
@@ -99,18 +105,33 @@ public final class BPMWaterfall {
            Date.now.timeIntervalSince(record.updatedAt) < Self.missTTL {
             return nil    // known miss, still fresh — skip the network entirely
         }
+        var everyServiceAnswered = true
         for service in services {
-            guard let bpm = try? await service.lookupBPM(title: title, artist: artist), bpm > 0 else {
-                continue
+            let answer: Double?
+            do {
+                answer = try await service.lookupBPM(title: title, artist: artist)
+            } catch {
+                answer = nil
+                everyServiceAnswered = false
             }
-            // Persist so this song never hits the network again (upsert: a stale miss sentinel or
-            // a concurrent resolve for the same song must update, not double-insert).
-            upsert(bpm: bpm, title: title, artist: artist,
-                   source: String(describing: type(of: service)))
-            return ResolvedBPM(bpm: bpm, source: .api)
+            if let bpm = answer, bpm > 0, bpm.isFinite {
+                // Persist so this song never hits the network again (upsert: a stale miss sentinel
+                // or a concurrent resolve for the same song must update, not double-insert).
+                upsert(bpm: bpm, title: title, artist: artist,
+                       source: String(describing: type(of: service)))
+                return ResolvedBPM(bpm: bpm, source: .api)
+            }
+            // The caller gave up on this lookup (the rider picked another playlist). Whatever came
+            // back after that is not an answer about the song: ask nobody else, remember nothing.
+            if Task.isCancelled { return nil }
         }
-        // Every rung missed: remember that, with a TTL.
-        if !services.isEmpty {
+        // A tempo may have reached the cache while the services were being asked (on-device
+        // analysis, or another resolve for the same song). It wins over a miss.
+        if let record = cachedRecord(title: title, artist: artist), record.bpm > 0 {
+            return ResolvedBPM(bpm: record.bpm, source: .cache)
+        }
+        // Every rung answered and none knows the song: remember that, with a TTL.
+        if everyServiceAnswered, !services.isEmpty {
             upsert(bpm: 0, title: title, artist: artist, source: Self.missSource)
         }
         return nil
