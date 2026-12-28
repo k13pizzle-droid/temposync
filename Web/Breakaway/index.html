@@ -25,15 +25,15 @@
 <main id="sheet">
   <section id="setup">
     <h1>Breakaway</h1>
-    <p>A spin bike has left the studio. Name a song and it gets its own music, its own class and its own road. Same name, same ride, every time.</p>
+    <p><span class="wide">A spin bike has left the studio. </span>Name a song and it gets its own music, its own class and its own road. Same name, same ride, every time.</p>
     <div class="row"><label for="title">Song title</label>
       <div class="join"><input id="title" maxlength="40" autocomplete="off" spellcheck="false" value="Second Wind"><button id="dice" type="button">Surprise me</button></div></div>
+    <div class="go"><button id="start" class="main" type="button">Start riding</button><button id="watch" type="button">Just watch</button></div>
     <figure><svg id="prof" role="img" aria-label="Stage profile"></svg><figcaption><span id="facts"></span><span id="moves"></span></figcaption></figure>
     <div class="opts">
       <fieldset><legend>Effort: <span id="dl">Hard</span></legend><div class="seg" id="dial"></div></fieldset>
       <div class="row"><label for="role">Kind of song</label><select id="role"><option value="auto">Title decides</option><option value="run">Running song</option><option value="jumps">Jumps song</option><option value="climb">Climb song</option><option value="sprint">Sprint song</option><option value="arms">Arms song</option></select></div>
     </div>
-    <div class="go"><button id="start" class="main" type="button">Start riding</button><button id="watch" type="button">Just watch</button></div>
     <p class="how" id="how"></p>
   </section>
   <section id="paused" hidden>
