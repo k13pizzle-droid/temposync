@@ -1,0 +1,6 @@
+global.window={};require("../js/routine.js");const R=window.Routine;const fs=require("fs");
+const F=[[['intro',1],['verse',2],['preChorus',1],['chorus',2],['breakdown',1],['drop',2],['outro',1]],[['intro',1],['verse',1],['preChorus',1],['chorus',2],['bridge',1],['verse',1],['chorus',2],['outro',1]],[['intro',1],['verse',2],['chorus',2],['breakdown',1],['preChorus',1],['drop',3],['outro',1]],[['intro',1],['preChorus',1],['drop',2],['verse',2],['breakdown',1],['chorus',3],['outro',1]]];
+let ok=0,bad=0;for(const l of fs.readFileSync(0,"utf8").trim().split("\n")){const [fi,role,sk,d,seed]=l.split("|");let c=0;const s=F[fi].map(([type,n])=>{const o={type,start:c,counts:n*32};c+=n*32;return o});
+const r=R.generate({trackKey:`breakaway:é${seed}-${fi}`,bpm:seed%2==0?104:126,sections:s,confidence:seed%3==0?'prior':'learned',skill:+sk,intensity:d*.25,seed:seed*7919,role:role==='-'?null:role});
+const o=[fi,role,sk,d,seed].join("|")+"|"+r.events.map(e=>`${e.start},${e.counts},${e.move.name},`+e.cues.map(q=>`${q.type}@${q.at}:${q.text}`).join("+")).join(";");
+if(o===l)ok++;else{if(!bad++)console.log("SWIFT",l,"\nJS   ",o)}}console.log(`${ok} identical, ${bad} different`);process.exit(bad||!ok?1:0);

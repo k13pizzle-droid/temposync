@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Breakaway</title>
+<meta name="claude:search" content="A rhythm game where a spin bike escapes the studio and rides a country road from night to sunrise. Type any song title and it composes the music, a spin class and the road from the name; tap left and right on the beat to pedal. Low-poly 3D, yellow roadbook menu. Also: beat game, cycling game, indoor cycling, music generator.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;800&family=Barlow:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="css/game.css">
+</head>
+<body class="menu">
+<canvas id="gl" aria-label="A rider on a spin bike rolling along a country road"></canvas>
+
+<div id="hud" aria-hidden="true">
+  <div id="now"><b id="mv">Seated Flat</b><span id="nx"></span><em id="cue"></em></div>
+  <div id="score"><b id="streak">0</b><span id="sl">in a row</span></div>
+  <div id="judge"></div>
+  <div id="feet"><span>Left foot</span><span>Right foot</span></div>
+</div>
+<div id="foot">
+  <svg id="mini" preserveAspectRatio="none" aria-hidden="true"></svg>
+  <button id="pause" aria-label="Pause">Pause</button>
+</div>
+
+<main id="sheet">
+  <section id="setup">
+    <h1>Breakaway</h1>
+    <p>A spin bike has left the studio. Name a song and it gets its own music, its own class and its own road. Same name, same ride, every time.</p>
+    <div class="row"><label for="title">Song title</label>
+      <div class="join"><input id="title" maxlength="40" autocomplete="off" spellcheck="false" value="Second Wind"><button id="dice" type="button">Surprise me</button></div></div>
+    <figure><svg id="prof" role="img" aria-label="Stage profile"></svg><figcaption><span id="facts"></span><span id="moves"></span></figcaption></figure>
+    <div class="opts">
+      <fieldset><legend>Effort: <span id="dl">Hard</span></legend><div class="seg" id="dial"></div></fieldset>
+      <div class="row"><label for="role">Kind of song</label><select id="role"><option value="auto">Title decides</option><option value="run">Running song</option><option value="jumps">Jumps song</option><option value="climb">Climb song</option><option value="sprint">Sprint song</option><option value="arms">Arms song</option></select></div>
+    </div>
+    <div class="go"><button id="start" class="main" type="button">Start riding</button><button id="watch" type="button">Just watch</button></div>
+    <p class="how" id="how"></p>
+  </section>
+  <section id="paused" hidden>
+    <h2>Paused</h2>
+    <p>The band is holding your place. You get a short run-up when you carry on.</p>
+    <div class="go"><button id="resume" class="main" type="button">Carry on</button><button class="quit" type="button">Back to the start</button></div>
+  </section>
+  <section id="done" hidden>
+    <h2 id="rt"></h2>
+    <p id="rs"></p>
+    <div class="figs" id="figs"></div>
+    <figure id="hw"><svg id="hist" role="img" aria-label="How early or late each tap landed"></svg><figcaption>Every tap you made, by how early or late it landed</figcaption></figure>
+    <div id="bym"></div>
+    <div class="go"><button id="again" class="main" type="button">Ride it again</button><button class="quit" type="button">New song</button></div>
+  </section>
+  <p id="load">Building the road…</p>
+</main>
+
+<script src="js/three.min.js"></script>
+<script src="js/routine.js"></script>
+<script src="js/song.js"></script>
+<script src="js/world.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
