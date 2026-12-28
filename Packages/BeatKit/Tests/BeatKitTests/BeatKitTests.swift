@@ -164,6 +164,37 @@ final class BeatKitTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(summary.phaseAccuracy, 0.90)
     }
 
+    // MARK: Tempo precision over a whole song
+
+    /// Median distance, in milliseconds, from each true beat to the nearest estimated beat.
+    private func medianBeatErrorMs(estimated: [Double], truth: [Double]) -> Double {
+        guard !estimated.isEmpty, !truth.isEmpty else { return .infinity }
+        let errors = truth.map { beat in estimated.map { abs($0 - beat) }.min()! }.sorted()
+        let mid = errors.count / 2
+        return 1000 * (errors.count % 2 == 0 ? (errors[mid - 1] + errors[mid]) / 2 : errors[mid])
+    }
+
+    func testTempoHoldsToTheEndOfAFourMinuteSong() {
+        // The 20 and 30 second fixtures cannot see a tempo that is a few tenths of a BPM out. Four
+        // minutes can: 0.3 BPM out at 100 BPM is more than a whole beat of drift by the last bar.
+        // The ±2 BPM bar the other tests use is far too loose to catch that, so this one asks for
+        // 0.05 BPM and checks the beats at the end of the song as well as the song as a whole.
+        for bpm in [100.0, 128.0, 174.0] {
+            let fixture = SyntheticFixtures.clickTrack(name: "long-\(Int(bpm))", bpm: bpm, durationSeconds: 240)
+            let analysis = analyzer.analyze(fixture.buffer)
+            XCTAssertEqual(analysis.tempo.bpm, bpm, accuracy: 0.05, "tempo at \(bpm) BPM over 240 s")
+
+            let whole = medianBeatErrorMs(estimated: analysis.grid.beatTimes, truth: fixture.trueBeatTimes)
+            XCTAssertLessThanOrEqual(whole, ScoringHarness.phaseTargetMs,
+                                     "whole-song beat phase at \(bpm) BPM")
+
+            let lastTenth = Array(fixture.trueBeatTimes.suffix(max(8, fixture.trueBeatTimes.count / 10)))
+            let tail = medianBeatErrorMs(estimated: analysis.grid.beatTimes, truth: lastTenth)
+            XCTAssertLessThanOrEqual(tail, ScoringHarness.phaseTargetMs,
+                                     "beat phase over the last tenth at \(bpm) BPM")
+        }
+    }
+
     // MARK: Half/double disambiguation (§B6.2)
 
     func testKnownBPMSnapsOctave() {
